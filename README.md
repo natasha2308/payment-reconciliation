@@ -47,8 +47,6 @@ You only need Python 3.
 Then open `docs/index.html`. It's a work queue where you can filter problems, compare both records, add notes and mark items resolved. Notes stay in your browser only.
     python3 build_dashboard.py
 
-Then open `index.html` to see the dashboard.
-
 The full list of problem payments goes to `output/exceptions.csv`. The SQL is in `queries.sql`.
 
 ## Limits
