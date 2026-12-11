@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Payment reconciliation</title>
+<style>
+:root{--ink:#17202a;--muted:#5d6975;--line:#dfe3e8;--bg:#f5f6f4;--card:#fff;--accent:#0f6b5c}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+main{max-width:960px;margin:auto;padding:32px 16px}
+h1{margin:0;font-size:28px}
+p{color:var(--muted);margin:4px 0 24px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.stat,.panel{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px}
+.stat b{display:block;font-size:26px;font-variant-numeric:tabular-nums}
+.stat span{color:var(--muted)}
+.panel{margin-top:16px}
+.row{display:grid;grid-template-columns:140px 1fr 150px;gap:12px;align-items:center;width:100%;padding:8px;border:0;border-radius:6px;background:none;font:inherit;color:inherit;text-align:left;cursor:pointer}
+.row:hover,.row[aria-pressed=true]{background:#e6f1ee}
+.bar{height:10px;background:var(--accent);border-radius:5px}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+input{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:8px;font:inherit}
+.scroll{overflow:auto;max-height:420px;margin-top:12px}
+table{width:100%;border-collapse:collapse}
+th,td{padding:8px;border-bottom:1px solid var(--line);text-align:left}
+th{position:sticky;top:0;background:var(--card)}
+td.num,th.num{text-align:right}
+@media(max-width:560px){.row{grid-template-columns:1fr 1fr}.row .track{display:none}td:last-child,th:last-child{display:none}}
+</style>
+</head>
+<body>
+<main>
+<h1>Payment reconciliation</h1>
+<p>Gateway records vs bank credits, November 2026. Sample data, made up for this project.</p>
+<div class="stats">
+  <div class="stat"><b id="total"></b><span>payments checked</span></div>
+  <div class="stat"><b id="count"></b><span>exceptions to review</span></div>
+  <div class="stat"><b id="missing"></b><span>not yet received</span></div>
+</div>
+<section class="panel" aria-label="Exceptions by type">
+  <div id="bars"></div>
+</section>
+<section class="panel">
+  <input id="search" placeholder="Search a reference, e.g. PAY00" aria-label="Search by reference">
+  <div class="scroll"><table>
+    <thead><tr><th>Reference</th><th>Issue</th><th class="num">Amount</th><th>Next step</th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table></div>
+</section>
+</main>
+<script>
+const total = 1000, data = [{"ref": "PAY00029", "issue": "Duplicate credit", "amount": 3499.58}, {"ref": "PAY00230", "issue": "Duplicate credit", "amount": 5508.58}, {"ref": "PAY00288", "issue": "Duplicate credit", "amount": 3187.94}, {"ref": "PAY00375", "issue": "Duplicate credit", "amount": 1276.94}, {"ref": "PAY00437", "issue": "Duplicate credit", "amount": 5965.26}, {"ref": "PAY00528", "issue": "Duplicate credit", "amount": 1303.4}, {"ref": "PAY00732", "issue": "Duplicate credit", "amount": 568.4}, {"ref": "PAY00808", "issue": "Duplicate credit", "amount": 490.0}, {"ref": "PAY00025", "issue": "Late settlement", "amount": 3693.62}, {"ref": "PAY00035", "issue": "Late settlement", "amount": 4325.72}, {"ref": "PAY00211", "issue": "Late settlement", "amount": 6981.52}, {"ref": "PAY00283", "issue": "Late settlement", "amount": 1405.32}, {"ref": "PAY00294", "issue": "Late settlement", "amount": 2217.74}, {"ref": "PAY00299", "issue": "Late settlement", "amount": 4971.54}, {"ref": "PAY00399", "issue": "Late settlement", "amount": 7179.48}, {"ref": "PAY00425", "issue": "Late settlement", "amount": 2984.1}, {"ref": "PAY00529", "issue": "Late settlement", "amount": 2803.78}, {"ref": "PAY00539", "issue": "Late settlement", "amount": 7690.06}, {"ref": "PAY00607", "issue": "Late settlement", "amount": 2828.28}, {"ref": "PAY00608", "issue": "Late settlement", "amount": 1127.98}, {"ref": "PAY00669", "issue": "Late settlement", "amount": 3173.24}, {"ref": "PAY00695", "issue": "Late settlement", "amount": 4614.82}, {"ref": "PAY00849", "issue": "Late settlement", "amount": 1579.76}, {"ref": "PAY00929", "issue": "Late settlement", "amount": 5653.62}, {"ref": "PAY00935", "issue": "Late settlement", "amount": 2709.7}, {"ref": "PAY00940", "issue": "Late settlement", "amount": 5412.54}, {"ref": "PAY00945", "issue": "Late settlement", "amount": 1001.56}, {"ref": "PAY00960", "issue": "Late settlement", "amount": 3299.66}, {"ref": "PAY00002", "issue": "Missing in bank", "amount": 456.68}, {"ref": "PAY00017", "issue": "Missing in bank", "amount": 2205.0}, {"ref": "PAY00039", "issue": "Missing in bank", "amount": 3743.6}, {"ref": "PAY00203", "issue": "Missing in bank", "amount": 4703.02}, {"ref": "PAY00291", "issue": "Missing in bank", "amount": 5259.66}, {"ref": "PAY00300", "issue": "Missing in bank", "amount": 4681.46}, {"ref": "PAY00335", "issue": "Missing in bank", "amount": 622.3}, {"ref": "PAY00365", "issue": "Missing in bank", "amount": 2230.48}, {"ref": "PAY00387", "issue": "Missing in bank", "amount": 3724.98}, {"ref": "PAY00582", "issue": "Missing in bank", "amount": 3412.36}, {"ref": "PAY00639", "issue": "Missing in bank", "amount": 6344.52}, {"ref": "PAY00880", "issue": "Missing in bank", "amount": 7217.7}, {"ref": "UNK001", "issue": "Unknown credit", "amount": 1810.0}, {"ref": "UNK002", "issue": "Unknown credit", "amount": 819.0}, {"ref": "UNK003", "issue": "Unknown credit", "amount": 2027.0}, {"ref": "UNK004", "issue": "Unknown credit", "amount": 2556.0}, {"ref": "UNK005", "issue": "Unknown credit", "amount": 715.0}, {"ref": "PAY00077", "issue": "Wrong amount", "amount": 150.0}, {"ref": "PAY00178", "issue": "Wrong amount", "amount": 100.0}, {"ref": "PAY00201", "issue": "Wrong amount", "amount": 50.0}, {"ref": "PAY00248", "issue": "Wrong amount", "amount": 100.0}, {"ref": "PAY00494", "issue": "Wrong amount", "amount": 150.0}, {"ref": "PAY00507", "issue": "Wrong amount", "amount": 150.0}, {"ref": "PAY00509", "issue": "Wrong amount", "amount": 50.0}, {"ref": "PAY00714", "issue": "Wrong amount", "amount": 50.0}, {"ref": "PAY00766", "issue": "Wrong amount", "amount": 50.0}, {"ref": "PAY00793", "issue": "Wrong amount", "amount": 50.0}, {"ref": "PAY00843", "issue": "Wrong amount", "amount": 50.0}, {"ref": "PAY00892", "issue": "Wrong amount", "amount": 100.0}, {"ref": "PAY00897", "issue": "Wrong amount", "amount": 50.0}, {"ref": "PAY00910", "issue": "Wrong amount", "amount": 100.0}, {"ref": "PAY00912", "issue": "Wrong amount", "amount": 100.0}];
+const steps = {
+  "Missing in bank":"Chase the gateway","Late settlement":"Raise settlement delay",
+  "Duplicate credit":"Confirm before using","Unknown credit":"Trace the sender",
+  "Wrong amount":"Ask for the difference","Failed payment but money received":"Refund or update status"};
+const rs = n => "₹" + n.toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2});
+const sum = list => list.reduce((a,x) => a + x.amount, 0);
+const groups = Object.keys(steps).map(name => {
+  const list = data.filter(x => x.issue === name);
+  return {name, count:list.length, amount:sum(list)};
+}).filter(g => g.count).sort((a,b) => b.amount - a.amount);
+let picked = null;
+document.getElementById("total").textContent = total.toLocaleString("en-IN");
+document.getElementById("count").textContent = data.length;
+document.getElementById("missing").textContent = rs(sum(data.filter(x => x.issue === "Missing in bank")));
+const search = document.getElementById("search");
+function table(){
+  const q = search.value.trim().toUpperCase();
+  document.getElementById("rows").innerHTML = data
+    .filter(x => (!picked || x.issue === picked) && x.ref.includes(q))
+    .map(x => `<tr><td>${x.ref}</td><td>${x.issue}</td><td class="num">${rs(x.amount)}</td><td>${steps[x.issue]}</td></tr>`)
+    .join("") || '<tr><td colspan="4">No matches</td></tr>';
+}
+const max = Math.max(...groups.map(g => g.amount));
+groups.forEach(g => {
+  const b = document.createElement("button");
+  b.className = "row";
+  b.setAttribute("aria-pressed","false");
+  b.innerHTML = `<span>${g.name}</span><span class="track"><div class="bar" style="width:${g.amount/max*100}%"></div></span><span class="num">${g.count} · ${rs(g.amount)}</span>`;
+  b.onclick = () => {
+    picked = picked === g.name ? null : g.name;
+    document.querySelectorAll(".row").forEach(r => r.setAttribute("aria-pressed", r === b && picked !== null));
+    table();
+  };
+  document.getElementById("bars").append(b);
+});
+search.oninput = table;
+table();
+</script>
+</body>
+</html>

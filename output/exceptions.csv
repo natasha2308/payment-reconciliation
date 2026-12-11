@@ -1,0 +1,61 @@
+ref,issue,amount_rs
+PAY00029,Duplicate credit,3499.58
+PAY00230,Duplicate credit,5508.58
+PAY00288,Duplicate credit,3187.94
+PAY00375,Duplicate credit,1276.94
+PAY00437,Duplicate credit,5965.26
+PAY00528,Duplicate credit,1303.40
+PAY00732,Duplicate credit,568.40
+PAY00808,Duplicate credit,490.00
+PAY00025,Late settlement,3693.62
+PAY00035,Late settlement,4325.72
+PAY00211,Late settlement,6981.52
+PAY00283,Late settlement,1405.32
+PAY00294,Late settlement,2217.74
+PAY00299,Late settlement,4971.54
+PAY00399,Late settlement,7179.48
+PAY00425,Late settlement,2984.10
+PAY00529,Late settlement,2803.78
+PAY00539,Late settlement,7690.06
+PAY00607,Late settlement,2828.28
+PAY00608,Late settlement,1127.98
+PAY00669,Late settlement,3173.24
+PAY00695,Late settlement,4614.82
+PAY00849,Late settlement,1579.76
+PAY00929,Late settlement,5653.62
+PAY00935,Late settlement,2709.70
+PAY00940,Late settlement,5412.54
+PAY00945,Late settlement,1001.56
+PAY00960,Late settlement,3299.66
+PAY00002,Missing in bank,456.68
+PAY00017,Missing in bank,2205.00
+PAY00039,Missing in bank,3743.60
+PAY00203,Missing in bank,4703.02
+PAY00291,Missing in bank,5259.66
+PAY00300,Missing in bank,4681.46
+PAY00335,Missing in bank,622.30
+PAY00365,Missing in bank,2230.48
+PAY00387,Missing in bank,3724.98
+PAY00582,Missing in bank,3412.36
+PAY00639,Missing in bank,6344.52
+PAY00880,Missing in bank,7217.70
+UNK001,Unknown credit,1810.00
+UNK002,Unknown credit,819.00
+UNK003,Unknown credit,2027.00
+UNK004,Unknown credit,2556.00
+UNK005,Unknown credit,715.00
+PAY00077,Wrong amount,150.00
+PAY00178,Wrong amount,100.00
+PAY00201,Wrong amount,50.00
+PAY00248,Wrong amount,100.00
+PAY00494,Wrong amount,150.00
+PAY00507,Wrong amount,150.00
+PAY00509,Wrong amount,50.00
+PAY00714,Wrong amount,50.00
+PAY00766,Wrong amount,50.00
+PAY00793,Wrong amount,50.00
+PAY00843,Wrong amount,50.00
+PAY00892,Wrong amount,100.00
+PAY00897,Wrong amount,50.00
+PAY00910,Wrong amount,100.00
+PAY00912,Wrong amount,100.00

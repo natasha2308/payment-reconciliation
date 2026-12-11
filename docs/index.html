@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reconciliation, November 2026</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#eef1f4;--panel:#fff;--ink:#17212b;--soft:#5b6877;--line:#d8dee5;--blue:#2447b2;--pick:#eaeffc;--red:#a82a1f;--redbg:#fbecea;--green:#1d6a45}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--ink);font:14px/1.45 "IBM Plex Sans",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+button,input,textarea,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
+header{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;padding:12px 20px;background:var(--panel);border-bottom:1px solid var(--line)}
+h1{font-size:16px;font-weight:600}
+header span{color:var(--soft)}
+header .grow{flex:1}
+.btn{border:1px solid var(--line);background:var(--panel);border-radius:4px;padding:6px 12px;font-weight:500}
+.btn:hover{border-color:var(--soft)}
+.btn.main{background:var(--blue);border-color:var(--blue);color:#fff}
+main{padding:16px 20px;max-width:1360px;margin:auto}
+.bridge{display:flex;overflow-x:auto;background:var(--panel);border:1px solid var(--line);border-radius:6px}
+.bridge>*{flex:1 0 140px;padding:14px 16px;border:0;border-right:1px solid var(--line);background:none;text-align:left}
+.bridge>*:last-child{border:0}
+.bridge small{display:block;color:var(--soft);font-size:13px}
+.bridge b{font-size:19px;font-weight:600;white-space:nowrap}
+.bridge .end{flex-basis:170px;background:#f6f8fa}
+.bridge button:hover,.bridge button[aria-pressed=true]{background:var(--pick)}
+.bridge button[aria-pressed=true]{box-shadow:inset 0 -3px var(--blue)}
+.neg{color:var(--red)}
+.note{color:var(--soft);margin:8px 0 16px;font-size:13px}
+.work{display:grid;grid-template-columns:minmax(0,1fr) 390px;gap:16px;align-items:start}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:6px}
+.tools{display:flex;flex-wrap:wrap;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line)}
+.tools input{flex:1 1 160px;min-width:0}
+input,select,textarea{border:1px solid var(--line);border-radius:4px;padding:6px 9px;background:#fff}
+.scroll{max-height:calc(100vh - 290px);min-height:340px;overflow:auto}
+table{width:100%;border-collapse:collapse}
+th{position:sticky;top:0;background:#f6f8fa;color:var(--soft);font-weight:500;text-align:left;font-size:13px}
+th,td{padding:8px 12px;border-bottom:1px solid var(--line);white-space:nowrap}
+.r{text-align:right}
+tbody tr{cursor:pointer}
+tbody tr:hover{background:#f6f8fa}
+tbody tr[aria-selected=true]{background:var(--pick);box-shadow:inset 3px 0 var(--blue)}
+.done{color:var(--green);font-weight:500}
+.empty{padding:40px;text-align:center;color:var(--soft)}
+aside{padding:16px;position:sticky;top:12px}
+aside h2{font-size:17px;font-weight:600}
+aside p{margin:4px 0 14px}
+.match th,.match td{padding:7px 6px;white-space:normal}
+.match th{position:static}
+.match tr{cursor:default;background:none!important}
+.match td:first-child{color:var(--soft)}
+.match td.bad{background:var(--redbg);color:var(--red);font-weight:600}
+h3{font-size:14px;font-weight:600;margin:16px 0 4px}
+textarea{width:100%;min-height:64px;resize:vertical;margin:4px 0 10px}
+@media(max-width:600px){.scroll th:nth-child(3),#rows td:nth-child(3),.scroll th:nth-child(5),#rows td:nth-child(5){display:none}th,td{padding:8px}}
+aside{max-height:calc(100vh - 24px);overflow:auto}
+@media(max-width:900px){aside{max-height:none}
+.work{grid-template-columns:minmax(0,1fr)}aside{position:static}.scroll{max-height:420px}main,header{padding-left:16px;padding-right:16px}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Payment reconciliation</h1>
+  <span>1 to 30 November 2026</span>
+  <span>Sample data</span>
+  <div class="grow"></div>
+  <span id="progress" aria-live="polite"></span>
+  <button class="btn" id="export">Export list as CSV</button>
+</header>
+<main>
+  <nav class="bridge" id="bridge" aria-label="From expected money to bank credits"></nav>
+  <p class="note">Select an amount to filter the list. Late payments have reached the bank, so they don't change the total.</p>
+  <div class="work">
+    <section class="panel">
+      <div class="tools">
+        <input id="q" type="search" placeholder="Search by reference" aria-label="Search by reference">
+        <select id="type" aria-label="Issue type"></select>
+        <select id="status" aria-label="Status"><option>Open</option><option>Resolved</option><option value="">All statuses</option></select>
+      </div>
+      <div class="scroll"><table>
+        <thead><tr><th>Reference</th><th>Issue</th><th>Paid on</th><th class="r">Amount</th><th>Status</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table><div class="empty" id="empty" hidden>Nothing matches. Clear the search or change the filters.</div></div>
+    </section>
+    <aside class="panel" id="detail"></aside>
+  </div>
+</main>
+<script>
+const DATA = {"bridge": {"expected": 368030376, "received": 366412910, "missing": 4460176, "short": 130000, "duplicate": 2180010, "unknown": 792700}, "items": [{"ref": "PAY00880", "issue": "Missing in bank", "amount": 721770, "paid": "2026-11-10", "gateway": {"paid": "2026-11-10", "amount": 736500, "fee": 14730, "status": "success"}, "bank": []}, {"ref": "PAY00639", "issue": "Missing in bank", "amount": 634452, "paid": "2026-11-20", "gateway": {"paid": "2026-11-20", "amount": 647400, "fee": 12948, "status": "success"}, "bank": []}, {"ref": "PAY00291", "issue": "Missing in bank", "amount": 525966, "paid": "2026-11-26", "gateway": {"paid": "2026-11-26", "amount": 536700, "fee": 10734, "status": "success"}, "bank": []}, {"ref": "PAY00203", "issue": "Missing in bank", "amount": 470302, "paid": "2026-11-19", "gateway": {"paid": "2026-11-19", "amount": 479900, "fee": 9598, "status": "success"}, "bank": []}, {"ref": "PAY00300", "issue": "Missing in bank", "amount": 468146, "paid": "2026-11-10", "gateway": {"paid": "2026-11-10", "amount": 477700, "fee": 9554, "status": "success"}, "bank": []}, {"ref": "PAY00039", "issue": "Missing in bank", "amount": 374360, "paid": "2026-11-21", "gateway": {"paid": "2026-11-21", "amount": 382000, "fee": 7640, "status": "success"}, "bank": []}, {"ref": "PAY00387", "issue": "Missing in bank", "amount": 372498, "paid": "2026-11-24", "gateway": {"paid": "2026-11-24", "amount": 380100, "fee": 7602, "status": "success"}, "bank": []}, {"ref": "PAY00582", "issue": "Missing in bank", "amount": 341236, "paid": "2026-11-03", "gateway": {"paid": "2026-11-03", "amount": 348200, "fee": 6964, "status": "success"}, "bank": []}, {"ref": "PAY00365", "issue": "Missing in bank", "amount": 223048, "paid": "2026-11-12", "gateway": {"paid": "2026-11-12", "amount": 227600, "fee": 4552, "status": "success"}, "bank": []}, {"ref": "PAY00017", "issue": "Missing in bank", "amount": 220500, "paid": "2026-11-20", "gateway": {"paid": "2026-11-20", "amount": 225000, "fee": 4500, "status": "success"}, "bank": []}, {"ref": "PAY00335", "issue": "Missing in bank", "amount": 62230, "paid": "2026-11-14", "gateway": {"paid": "2026-11-14", "amount": 63500, "fee": 1270, "status": "success"}, "bank": []}, {"ref": "PAY00002", "issue": "Missing in bank", "amount": 45668, "paid": "2026-11-10", "gateway": {"paid": "2026-11-10", "amount": 46600, "fee": 932, "status": "success"}, "bank": []}, {"ref": "PAY00437", "issue": "Duplicate credit", "amount": 596526, "paid": "2026-11-23", "gateway": {"paid": "2026-11-23", "amount": 608700, "fee": 12174, "status": "success"}, "bank": [{"on": "2026-11-25", "amount": 596526}, {"on": "2026-11-25", "amount": 596526}]}, {"ref": "PAY00230", "issue": "Duplicate credit", "amount": 550858, "paid": "2026-11-15", "gateway": {"paid": "2026-11-15", "amount": 562100, "fee": 11242, "status": "success"}, "bank": [{"on": "2026-11-17", "amount": 550858}, {"on": "2026-11-17", "amount": 550858}]}, {"ref": "PAY00029", "issue": "Duplicate credit", "amount": 349958, "paid": "2026-11-11", "gateway": {"paid": "2026-11-11", "amount": 357100, "fee": 7142, "status": "success"}, "bank": [{"on": "2026-11-13", "amount": 349958}, {"on": "2026-11-13", "amount": 349958}]}, {"ref": "PAY00288", "issue": "Duplicate credit", "amount": 318794, "paid": "2026-11-12", "gateway": {"paid": "2026-11-12", "amount": 325300, "fee": 6506, "status": "success"}, "bank": [{"on": "2026-11-14", "amount": 318794}, {"on": "2026-11-14", "amount": 318794}]}, {"ref": "PAY00528", "issue": "Duplicate credit", "amount": 130340, "paid": "2026-11-23", "gateway": {"paid": "2026-11-23", "amount": 133000, "fee": 2660, "status": "success"}, "bank": [{"on": "2026-11-24", "amount": 130340}, {"on": "2026-11-24", "amount": 130340}]}, {"ref": "PAY00375", "issue": "Duplicate credit", "amount": 127694, "paid": "2026-11-26", "gateway": {"paid": "2026-11-26", "amount": 130300, "fee": 2606, "status": "success"}, "bank": [{"on": "2026-11-27", "amount": 127694}, {"on": "2026-11-27", "amount": 127694}]}, {"ref": "PAY00732", "issue": "Duplicate credit", "amount": 56840, "paid": "2026-11-09", "gateway": {"paid": "2026-11-09", "amount": 58000, "fee": 1160, "status": "success"}, "bank": [{"on": "2026-11-10", "amount": 56840}, {"on": "2026-11-10", "amount": 56840}]}, {"ref": "PAY00808", "issue": "Duplicate credit", "amount": 49000, "paid": "2026-11-18", "gateway": {"paid": "2026-11-18", "amount": 50000, "fee": 1000, "status": "success"}, "bank": [{"on": "2026-11-20", "amount": 49000}, {"on": "2026-11-20", "amount": 49000}]}, {"ref": "UNK004", "issue": "Unknown credit", "amount": 255600, "paid": null, "gateway": null, "bank": [{"on": "2026-11-08", "amount": 255600}]}, {"ref": "UNK003", "issue": "Unknown credit", "amount": 202700, "paid": null, "gateway": null, "bank": [{"on": "2026-11-23", "amount": 202700}]}, {"ref": "UNK001", "issue": "Unknown credit", "amount": 181000, "paid": null, "gateway": null, "bank": [{"on": "2026-11-18", "amount": 181000}]}, {"ref": "UNK002", "issue": "Unknown credit", "amount": 81900, "paid": null, "gateway": null, "bank": [{"on": "2026-11-13", "amount": 81900}]}, {"ref": "UNK005", "issue": "Unknown credit", "amount": 71500, "paid": null, "gateway": null, "bank": [{"on": "2026-11-26", "amount": 71500}]}, {"ref": "PAY00077", "issue": "Wrong amount", "amount": 15000, "paid": "2026-11-14", "gateway": {"paid": "2026-11-14", "amount": 733300, "fee": 14666, "status": "success"}, "bank": [{"on": "2026-11-15", "amount": 703634}]}, {"ref": "PAY00494", "issue": "Wrong amount", "amount": 15000, "paid": "2026-11-02", "gateway": {"paid": "2026-11-02", "amount": 487000, "fee": 9740, "status": "success"}, "bank": [{"on": "2026-11-03", "amount": 462260}]}, {"ref": "PAY00507", "issue": "Wrong amount", "amount": 15000, "paid": "2026-11-05", "gateway": {"paid": "2026-11-05", "amount": 516500, "fee": 10330, "status": "success"}, "bank": [{"on": "2026-11-06", "amount": 491170}]}, {"ref": "PAY00178", "issue": "Wrong amount", "amount": 10000, "paid": "2026-11-16", "gateway": {"paid": "2026-11-16", "amount": 387100, "fee": 7742, "status": "success"}, "bank": [{"on": "2026-11-17", "amount": 369358}]}, {"ref": "PAY00248", "issue": "Wrong amount", "amount": 10000, "paid": "2026-11-30", "gateway": {"paid": "2026-11-30", "amount": 83600, "fee": 1672, "status": "success"}, "bank": [{"on": "2026-12-02", "amount": 71928}]}, {"ref": "PAY00892", "issue": "Wrong amount", "amount": 10000, "paid": "2026-11-10", "gateway": {"paid": "2026-11-10", "amount": 489000, "fee": 9780, "status": "success"}, "bank": [{"on": "2026-11-11", "amount": 469220}]}, {"ref": "PAY00910", "issue": "Wrong amount", "amount": 10000, "paid": "2026-11-16", "gateway": {"paid": "2026-11-16", "amount": 239800, "fee": 4796, "status": "success"}, "bank": [{"on": "2026-11-18", "amount": 225004}]}, {"ref": "PAY00912", "issue": "Wrong amount", "amount": 10000, "paid": "2026-11-19", "gateway": {"paid": "2026-11-19", "amount": 718200, "fee": 14364, "status": "success"}, "bank": [{"on": "2026-11-21", "amount": 693836}]}, {"ref": "PAY00201", "issue": "Wrong amount", "amount": 5000, "paid": "2026-11-03", "gateway": {"paid": "2026-11-03", "amount": 373600, "fee": 7472, "status": "success"}, "bank": [{"on": "2026-11-05", "amount": 361128}]}, {"ref": "PAY00509", "issue": "Wrong amount", "amount": 5000, "paid": "2026-11-20", "gateway": {"paid": "2026-11-20", "amount": 280800, "fee": 5616, "status": "success"}, "bank": [{"on": "2026-11-22", "amount": 270184}]}, {"ref": "PAY00714", "issue": "Wrong amount", "amount": 5000, "paid": "2026-11-04", "gateway": {"paid": "2026-11-04", "amount": 771900, "fee": 15438, "status": "success"}, "bank": [{"on": "2026-11-05", "amount": 751462}]}, {"ref": "PAY00766", "issue": "Wrong amount", "amount": 5000, "paid": "2026-11-04", "gateway": {"paid": "2026-11-04", "amount": 41400, "fee": 828, "status": "success"}, "bank": [{"on": "2026-11-06", "amount": 35572}]}, {"ref": "PAY00793", "issue": "Wrong amount", "amount": 5000, "paid": "2026-11-19", "gateway": {"paid": "2026-11-19", "amount": 660400, "fee": 13208, "status": "success"}, "bank": [{"on": "2026-11-21", "amount": 642192}]}, {"ref": "PAY00843", "issue": "Wrong amount", "amount": 5000, "paid": "2026-11-12", "gateway": {"paid": "2026-11-12", "amount": 286900, "fee": 5738, "status": "success"}, "bank": [{"on": "2026-11-14", "amount": 276162}]}, {"ref": "PAY00897", "issue": "Wrong amount", "amount": 5000, "paid": "2026-11-05", "gateway": {"paid": "2026-11-05", "amount": 224400, "fee": 4488, "status": "success"}, "bank": [{"on": "2026-11-07", "amount": 214912}]}, {"ref": "PAY00539", "issue": "Late settlement", "amount": 769006, "paid": "2026-11-18", "gateway": {"paid": "2026-11-18", "amount": 784700, "fee": 15694, "status": "success"}, "bank": [{"on": "2026-11-25", "amount": 769006}]}, {"ref": "PAY00399", "issue": "Late settlement", "amount": 717948, "paid": "2026-11-24", "gateway": {"paid": "2026-11-24", "amount": 732600, "fee": 14652, "status": "success"}, "bank": [{"on": "2026-12-01", "amount": 717948}]}, {"ref": "PAY00211", "issue": "Late settlement", "amount": 698152, "paid": "2026-11-12", "gateway": {"paid": "2026-11-12", "amount": 712400, "fee": 14248, "status": "success"}, "bank": [{"on": "2026-11-21", "amount": 698152}]}, {"ref": "PAY00929", "issue": "Late settlement", "amount": 565362, "paid": "2026-11-17", "gateway": {"paid": "2026-11-17", "amount": 576900, "fee": 11538, "status": "success"}, "bank": [{"on": "2026-11-25", "amount": 565362}]}, {"ref": "PAY00940", "issue": "Late settlement", "amount": 541254, "paid": "2026-11-20", "gateway": {"paid": "2026-11-20", "amount": 552300, "fee": 11046, "status": "success"}, "bank": [{"on": "2026-11-26", "amount": 541254}]}, {"ref": "PAY00299", "issue": "Late settlement", "amount": 497154, "paid": "2026-11-05", "gateway": {"paid": "2026-11-05", "amount": 507300, "fee": 10146, "status": "success"}, "bank": [{"on": "2026-11-10", "amount": 497154}]}, {"ref": "PAY00695", "issue": "Late settlement", "amount": 461482, "paid": "2026-11-16", "gateway": {"paid": "2026-11-16", "amount": 470900, "fee": 9418, "status": "success"}, "bank": [{"on": "2026-11-23", "amount": 461482}]}, {"ref": "PAY00035", "issue": "Late settlement", "amount": 432572, "paid": "2026-11-28", "gateway": {"paid": "2026-11-28", "amount": 441400, "fee": 8828, "status": "success"}, "bank": [{"on": "2026-12-03", "amount": 432572}]}, {"ref": "PAY00025", "issue": "Late settlement", "amount": 369362, "paid": "2026-11-19", "gateway": {"paid": "2026-11-19", "amount": 376900, "fee": 7538, "status": "success"}, "bank": [{"on": "2026-11-27", "amount": 369362}]}, {"ref": "PAY00960", "issue": "Late settlement", "amount": 329966, "paid": "2026-11-05", "gateway": {"paid": "2026-11-05", "amount": 336700, "fee": 6734, "status": "success"}, "bank": [{"on": "2026-11-14", "amount": 329966}]}, {"ref": "PAY00669", "issue": "Late settlement", "amount": 317324, "paid": "2026-11-28", "gateway": {"paid": "2026-11-28", "amount": 323800, "fee": 6476, "status": "success"}, "bank": [{"on": "2026-12-03", "amount": 317324}]}, {"ref": "PAY00425", "issue": "Late settlement", "amount": 298410, "paid": "2026-11-22", "gateway": {"paid": "2026-11-22", "amount": 304500, "fee": 6090, "status": "success"}, "bank": [{"on": "2026-11-27", "amount": 298410}]}, {"ref": "PAY00607", "issue": "Late settlement", "amount": 282828, "paid": "2026-11-06", "gateway": {"paid": "2026-11-06", "amount": 288600, "fee": 5772, "status": "success"}, "bank": [{"on": "2026-11-15", "amount": 282828}]}, {"ref": "PAY00529", "issue": "Late settlement", "amount": 280378, "paid": "2026-11-18", "gateway": {"paid": "2026-11-18", "amount": 286100, "fee": 5722, "status": "success"}, "bank": [{"on": "2026-11-26", "amount": 280378}]}, {"ref": "PAY00935", "issue": "Late settlement", "amount": 270970, "paid": "2026-11-04", "gateway": {"paid": "2026-11-04", "amount": 276500, "fee": 5530, "status": "success"}, "bank": [{"on": "2026-11-11", "amount": 270970}]}, {"ref": "PAY00294", "issue": "Late settlement", "amount": 221774, "paid": "2026-11-10", "gateway": {"paid": "2026-11-10", "amount": 226300, "fee": 4526, "status": "success"}, "bank": [{"on": "2026-11-19", "amount": 221774}]}, {"ref": "PAY00849", "issue": "Late settlement", "amount": 157976, "paid": "2026-11-20", "gateway": {"paid": "2026-11-20", "amount": 161200, "fee": 3224, "status": "success"}, "bank": [{"on": "2026-11-27", "amount": 157976}]}, {"ref": "PAY00283", "issue": "Late settlement", "amount": 140532, "paid": "2026-11-17", "gateway": {"paid": "2026-11-17", "amount": 143400, "fee": 2868, "status": "success"}, "bank": [{"on": "2026-11-22", "amount": 140532}]}, {"ref": "PAY00608", "issue": "Late settlement", "amount": 112798, "paid": "2026-11-15", "gateway": {"paid": "2026-11-15", "amount": 115100, "fee": 2302, "status": "success"}, "bank": [{"on": "2026-11-21", "amount": 112798}]}, {"ref": "PAY00945", "issue": "Late settlement", "amount": 100156, "paid": "2026-11-29", "gateway": {"paid": "2026-11-29", "amount": 102200, "fee": 2044, "status": "success"}, "bank": [{"on": "2026-12-05", "amount": 100156}]}]};
+const NEXT = {
+ "Missing in bank":"Send the reference to the gateway and ask for the settlement UTR.",
+ "Wrong amount":"Ask the gateway to explain the extra deduction.",
+ "Duplicate credit":"Hold the extra credit. Confirm with the bank before using it.",
+ "Unknown credit":"Ask the bank for the sender's details and keep the money aside.",
+ "Late settlement":"Log the delay and raise it in the next gateway review.",
+ "Failed payment but money received":"Check the status with the gateway, then refund or fulfil."};
+const $ = id => document.getElementById(id);
+const rs = n => (n<0?"−":"")+"₹"+Math.abs(n/100).toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2});
+const day = s => s ? new Date(s+"T00:00:00").toLocaleDateString("en-GB",{day:"numeric",month:"short"}) : "No record";
+const KEY="recon-nov-2026";
+let saved={}; try{saved=JSON.parse(localStorage.getItem(KEY))||{}}catch(e){}
+const store=()=>{try{localStorage.setItem(KEY,JSON.stringify(saved))}catch(e){}};
+const items = DATA.items, id = x => x.ref+"|"+x.issue, isDone = x => !!saved[id(x)]?.done;
+let sel = null;
+
+const types=Object.keys(NEXT).filter(t=>items.some(x=>x.issue===t));
+$("type").innerHTML='<option value="">All issues</option>'+types.map(t=>`<option>${t}</option>`).join("");
+
+const b=DATA.bridge;
+const step=(label,val,type)=>`<button data-type="${type}"><small>${label}</small><b class="${val<0?"neg":""}">${val>0?"+":""}${rs(val)}</b></button>`;
+$("bridge").innerHTML=`<div class="end"><small>Expected from gateway</small><b>${rs(b.expected)}</b></div>`
+ +step("Missing",-b.missing,"Missing in bank")+step("Short paid",-b.short,"Wrong amount")
+ +step("Paid twice",b.duplicate,"Duplicate credit")+step("Unknown",b.unknown,"Unknown credit")
+ +`<div class="end"><small>Received in bank</small><b>${rs(b.received)}</b></div>`;
+
+const visible=()=>items.filter(x=>
+ (!$("type").value||x.issue===$("type").value) &&
+ (!$("status").value||($("status").value==="Resolved")===isDone(x)) &&
+ x.ref.toLowerCase().includes($("q").value.trim().toLowerCase()));
+
+function render(){
+  const list=visible();
+  if(!list.some(x=>id(x)===sel)) sel=list[0]?id(list[0]):null;
+  $("rows").innerHTML=list.map(x=>`<tr tabindex="0" data-id="${id(x)}" aria-selected="${id(x)===sel}"><td>${x.ref}</td><td>${x.issue}</td><td>${day(x.paid)}</td><td class="r">${rs(x.amount)}</td><td class="${isDone(x)?"done":""}">${isDone(x)?"Resolved":"Open"}</td></tr>`).join("");
+  $("empty").hidden=list.length>0;
+  $("progress").textContent=`${items.filter(isDone).length} of ${items.length} resolved`;
+  document.querySelectorAll("#bridge button").forEach(e=>e.setAttribute("aria-pressed",e.dataset.type===$("type").value));
+  detail();
+}
+function detail(){
+  const x=items.find(i=>id(i)===sel);
+  if(!x){$("detail").innerHTML='<p class="empty">Pick a payment to see both records.</p>';return}
+  const g=x.gateway, banks=x.bank, first=banks[0];
+  const row=(label,l,r,bad)=>`<tr><td>${label}</td><td>${l}</td><td class="${bad?"bad":""}">${r}</td></tr>`;
+  const total=banks.reduce((s,r)=>s+r.amount,0);
+  $("detail").innerHTML=`<h2>${x.ref}</h2><p>${x.issue}, ${rs(x.amount)}</p>
+  <table class="match"><thead><tr><th></th><th>Gateway</th><th>Bank</th></tr></thead><tbody>
+  ${row("Date",day(g?.paid),first?day(first.on):"No record",!first||x.issue==="Late settlement")}
+  ${row("Customer paid",g?rs(g.amount):"No record","")}
+  ${row("Fee",g?rs(g.fee):"No record","")}
+  ${row("Net amount",g?rs(g.amount-g.fee):"No record",first?rs(total):"No record",!g||!first||total!==g.amount-g.fee)}
+  ${row("Credits",g?"1 expected":"0 expected",banks.length+" found",banks.length!==1)}
+  ${row("Status",g?g.status:"No record","")}
+  </tbody></table>
+  <h3>Next step</h3><p>${NEXT[x.issue]}</p>
+  <label for="memo">Note</label><textarea id="memo" placeholder="What did you check?"></textarea>
+  <button class="btn ${isDone(x)?"":"main"}" id="act">${isDone(x)?"Reopen":"Mark resolved"}</button>`;
+  $("memo").value=saved[sel]?.note||"";
+  $("memo").oninput=e=>{saved[sel]={...saved[sel],note:e.target.value};store()};
+  $("act").onclick=()=>{saved[sel]={...saved[sel],done:!isDone(x)};store();render()};
+}
+const pick=tr=>{sel=tr.dataset.id;render();document.querySelector('#rows tr[aria-selected="true"]').focus({preventScroll:true});if(innerWidth<=900)$("detail").scrollIntoView()};
+$("rows").onclick=e=>{const tr=e.target.closest("tr");if(tr)pick(tr)};
+$("rows").onkeydown=e=>{
+  const tr=e.target.closest("tr"); if(!tr)return;
+  if(e.key==="Enter")pick(tr);
+  const n=e.key==="ArrowDown"?tr.nextElementSibling:e.key==="ArrowUp"?tr.previousElementSibling:null;
+  if(n){e.preventDefault();pick(n)}
+};
+$("bridge").onclick=e=>{const t=e.target.closest("button");if(!t)return;$("type").value=$("type").value===t.dataset.type?"":t.dataset.type;render()};
+["q","type","status"].forEach(k=>$(k).oninput=render);
+$("export").onclick=()=>{
+  const q=v=>`"${String(v).replace(/^[=+\-@]/,"'$&").replace(/"/g,'""')}"`;
+  const csv=["reference,issue,amount_rs,status,note",...visible().map(x=>[x.ref,x.issue,(x.amount/100).toFixed(2),isDone(x)?"Resolved":"Open",saved[id(x)]?.note||""].map(q).join(","))].join("\n");
+  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv"}));a.download="exceptions.csv";a.click();
+};
+render();
+</script>
+</body>
+</html>
