@@ -1,4 +1,4 @@
-"""Loads the files into SQLite, finds where money leaks, and builds docs/analytics.html."""
+"""Loads the files into SQLite, finds where money leaks, and builds docs/index.html."""
 import csv, json, sqlite3
 from datetime import date, timedelta
 
