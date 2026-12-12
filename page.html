@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Settlement analysis, November 2026</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#eef1f4;color:#17212b;font:14px/1.5 "IBM Plex Sans",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+header{background:#fff;border-bottom:1px solid #d8dee5;padding:12px 20px;display:flex;flex-wrap:wrap;gap:6px 20px}
+header span,.soft{color:#5b6877}
+h1{font-size:16px}h2{font-size:17px;margin-bottom:2px}
+main{max-width:1080px;margin:auto;padding:16px;display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
+section{background:#fff;border:1px solid #d8dee5;border-radius:6px;padding:18px}
+.step{display:grid;grid-template-columns:220px 1fr 140px;gap:12px;align-items:center;padding:5px 0}
+.track{position:relative;height:16px}.track i{position:absolute;top:0;bottom:0;min-width:2px;background:#2447b2}
+.step.out i{background:#8793a1}.step.bad i{background:#a82a1f}.step.bad b{color:#a82a1f}.step b{text-align:right;font-weight:600}
+.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;margin-top:10px}
+th,td{padding:7px 10px;border-bottom:1px solid #d8dee5;text-align:right;white-space:nowrap}
+th{color:#5b6877;font-weight:500;font-size:13px}th:first-child,td:first-child{text-align:left}
+td.bad{color:#a82a1f;font-weight:600;background:#fbecea}
+textarea{width:100%;min-height:230px;margin:10px 0;padding:10px;font:inherit;border:1px solid #d8dee5;border-radius:4px}
+button{font:inherit;font-weight:500;background:#2447b2;color:#fff;border:0;border-radius:4px;padding:7px 14px;cursor:pointer}
+button:focus-visible,textarea:focus-visible{outline:2px solid #17212b;outline-offset:2px}
+@media(max-width:640px){.step{grid-template-columns:1fr auto}.track{grid-column:1/-1;grid-row:2}}
+</style></head><body>
+<header><h1>Settlement analysis</h1><span>November 2026 payments, checked on 11 December</span><span>Sample data, example contract rates</span></header>
+<main>
+<section><h2 id="head"></h2><p class="soft">From what customers paid to what reached the bank. Red is money to chase.</p><div id="bridge"></div></section>
+<section><h2>Which payment method is costing you</h2><p class="soft" id="insight"></p><div class="scroll"><table id="methods"></table></div></section>
+<section><h2>Payouts that don't match the bank</h2><p class="soft">Each payout covers many orders and is matched by its UTR.</p><div class="scroll"><table id="payouts"></table></div></section>
+<section><h2>Paid by customers, never paid out</h2><div class="scroll"><table id="ages"></table></div></section>
+<section><h2>Email to the gateway</h2><p class="soft">Written from the findings above. Check it before sending.</p><textarea id="mail" aria-label="Email to the gateway"></textarea><button id="copy">Copy email</button></section>
+</main>
+<script>
+const D=/*DATA*/,$=id=>document.getElementById(id),b=D.bridge;
+const rs=n=>"₹"+(n/100).toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2});
+const day=s=>new Date(s+"T00:00:00").toLocaleDateString("en-GB",{day:"numeric",month:"short"});
+const chase=b.unsettled+b.overcharge+b.payout_gap;
+$("head").textContent=`${rs(chase)} needs chasing`;
+let left=b.collected;
+const bar=(label,v,start,cls="")=>`<div class="step ${cls}"><span>${label}</span><div class="track"><i style="left:${start/b.collected*100}%;width:${v/b.collected*100}%"></i></div><b>${rs(v)}</b></div>`;
+$("bridge").innerHTML=bar("Customers paid",b.collected,0)+[["Agreed fee and GST","fee","out"],["Refunds","refunds","out"],["Fee above contract","overcharge","bad"],["Never paid out","unsettled","bad"],["Payouts missing or short","payout_gap","bad"]].map(([l,k,c])=>{left-=b[k];return bar(l,b[k],left,c)}).join("")+bar("Reached the bank",b.received,0);
+const row=(cells,tag="td")=>`<tr>${cells.map(c=>Array.isArray(c)?`<${tag} class="${c[1]}">${c[0]}</${tag}>`:`<${tag}>${c}</${tag}>`).join("")}</tr>`;
+$("methods").innerHTML=row(["Method","Collected","Agreed rate","Charged rate","Overcharged","Paid out late"],"th")+D.methods.map(m=>row([m.method,rs(m.collected),(m.fee_bps/100).toFixed(2)+"%",[(m.charged/m.settled_amount*100).toFixed(2)+"%",m.overcharge?"bad":""],[rs(m.overcharge),m.overcharge?"bad":""],[m.late_pct+"%",m.late_pct>10?"bad":""]])).join("");
+const over=D.methods.filter(m=>m.overcharge),slow=D.methods.filter(m=>m.late_pct>10);
+$("insight").textContent=`${over.map(m=>m.method)} fees went above the agreed rate from ${day(D.over_since)}. ${slow.map(m=>`${m.late_pct}% of ${m.method.toLowerCase()} payments were paid out late.`).join(" ")}`;
+$("payouts").innerHTML=row(["UTR","Orders and refunds","Due on","Expected","Received","Gap"],"th")+D.payouts.map(p=>row([p.utr,p.orders,day(p.settled),rs(p.expected),rs(p.received),[rs(p.expected-p.received),"bad"]])).join("");
+$("ages").innerHTML=row(["Age","Amount"],"th")+Object.entries(D.ages).map(([k,v])=>row([k,rs(v)])).join("")+row([`Total, ${D.unsettled.length} payments`,rs(b.unsettled)]);
+$("mail").value=`Subject: Settlement differences for November 2026
+
+Hi team,
+
+Please look into these:
+
+1. ${D.over_count} payments from ${day(D.over_since)} were charged above our agreed rate. Extra fee with GST: ${rs(b.overcharge)}.
+2. Payouts that don't match our bank statement:
+${D.payouts.map(p=>`   ${p.utr}: expected ${rs(p.expected)}, received ${rs(p.received)}`).join("\n")}
+3. ${D.unsettled.length} captured payments were never paid out, worth ${rs(b.unsettled)}. IDs:
+   ${D.unsettled.map(u=>u.id).join(", ")}
+
+Thanks`;
+$("copy").onclick=async()=>{try{await navigator.clipboard.writeText($("mail").value);$("copy").textContent="Copied"}catch(e){$("mail").select();$("copy").textContent="Press Ctrl+C to copy"}};
+</script></body></html>

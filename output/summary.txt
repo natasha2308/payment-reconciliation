@@ -1,6 +1,0 @@
-Issue                                Cases   Amount (Rs)
-Late settlement                         20     75,654.04
-Missing in bank                         12     44,601.76
-Duplicate credit                         8     21,800.10
-Unknown credit                           5      7,927.00
-Wrong amount                            15      1,300.00

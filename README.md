@@ -1,53 +1,28 @@
-# Payment Reconciliation
+# Settlement analysis
 
-A payment gateway says a customer paid. Did the money actually reach the bank? This project checks that for 1,000 payments and lists every one that needs a human to look at it.
+Most reconciliation demos match payments one by one. This one works the way real gateway reports do: one bank payout covers many orders, and the question is why money is short, late or missing.
 
 ![Dashboard](docs/preview.png)
 
-**The data is made up.** `generate_data.py` creates it and plants errors on purpose, so I can check that the queries catch them.
+All data is made up. Contract rates are examples, and the errors are planted so the checks can be tested.
 
-## What it checks
+## What it does
 
-| Check | What it means |
-|---|---|
-| Missing in bank | Payment succeeded but no money arrived |
-| Wrong amount | Bank credit doesn't match the payment minus the 2% fee |
-| Late settlement | Money took more than 3 calendar days |
-| Duplicate credit | The same payment was credited twice |
-| Unknown credit | Money arrived with no gateway record |
-| Failed but received | Gateway says failed, bank says paid (none in this sample) |
-
-## Results
-
-| Issue | Cases | Amount (Rs) |
-|---|---|---|
-| Late settlement | 20 | 75,654.04 |
-| Missing in bank | 12 | 44,601.76 |
-| Duplicate credit | 8 | 21,800.10 |
-| Unknown credit | 5 | 7,927.00 |
-| Wrong amount | 15 | 1,300.00 |
-
-## What I'd do first
-
-1. Chase the 12 missing payments with the gateway. This money hasn't arrived at all.
-2. Confirm the duplicate credits before anyone spends them, since the bank may reverse them.
-3. Trace the 5 unknown credits.
-4. Raise the late and short payments with the gateway as a pattern, not one by one.
-
-Late money did arrive, so its total is a cash flow delay and not a loss.
+- Matches each bank credit to its orders and refunds through the settlement reference (UTR), many orders to one credit.
+- Recomputes every fee and GST from the agreed rate and flags where the gateway charged more.
+- Counts working days, so weekends don't look like delays, and shows which payment method pays out late.
+- Ages payments that were collected but never paid out.
+- Checks that every rupee is accounted for. If the totals don't tie out, the build stops.
+- Importing the same file twice can't double count, because transaction IDs are unique.
+- Writes a ready-to-send email to the gateway.
 
 ## Run it
 
-You only need Python 3.
+    python3 generate.py
+    python3 analyse.py
 
-    python3 generate_data.py
-    python3 reconcile.py
-    python3 build_dashboard.py
-
-Then open `docs/index.html`. It's a work queue where you can filter problems, compare both records, add notes and mark items resolved. Notes stay in your browser only.
-
-The full list of problem payments goes to `output/exceptions.csv`. The SQL is in `queries.sql`.
+Then open `docs/index.html`.
 
 ## Limits
 
-Real bank statements often have no clean reference, and one credit can cover many payments. This version assumes one credit per payment. Next I'd add batch settlements and weekends.
+Refunds are assumed to settle in the same payout they are deducted from. Chargebacks, rolling reserves, COD and TDS are not handled yet.

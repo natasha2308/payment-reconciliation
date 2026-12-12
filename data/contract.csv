@@ -1,0 +1,5 @@
+method,fee_bps,settle_days
+UPI,0,1
+Card,200,2
+Netbanking,180,2
+Wallet,210,2
