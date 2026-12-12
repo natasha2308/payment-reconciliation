@@ -87,6 +87,29 @@ section::before{transition:width .5s .3s,height .5s .3s}
 @keyframes pop{0%{transform:scale(.9)}100%{transform:none}}
 details[open]>*:not(summary){animation:rise .4s ease-out backwards}
 @media(prefers-reduced-motion:reduce){.rv{opacity:1;transform:none;transition:none}.rv:not(.in)::before{width:14px;height:14px}.hero h2 .w,.hero>.row .btn,#detail>*,.rv.in td.bad,.rv.in tbody tr,.pop,details[open]>*{animation:none}}
+
+#bar{position:fixed;left:0;top:0;height:3px;width:100%;background:linear-gradient(90deg,var(--flow),var(--leak));transform:scaleX(0);transform-origin:left;z-index:50;pointer-events:none}
+body{animation:drift 40s linear infinite}
+@keyframes drift{to{background-position:22px 22px}}
+.hero h2{background:linear-gradient(100deg,var(--ink) 40%,#ffd978 50%,var(--ink) 60%);background-size:250% 100%;-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;animation:sheen 5s 2.2s ease-in-out infinite}
+@keyframes sheen{0%{background-position:120% 0}60%,100%{background-position:-60% 0}}
+#pipe .cl:hover,#pipe .lk:hover .cl{animation:wob .6s ease-in-out infinite}
+@keyframes wob{25%{transform:rotate(-3deg) scale(1.08)}75%{transform:rotate(3deg) scale(1.08)}}
+#pipe .amt.l{animation:throb 2.4s 2.6s ease-in-out infinite}
+@keyframes throb{50%{fill:#ff7aa8}}
+#pipe rect[stroke-width="1.6"]{stroke-dasharray:420;animation:draw 1.1s .2s ease-out backwards}
+@keyframes draw{from{stroke-dashoffset:420}}
+.lscroll tbody tr,.card,table:not(#list) tbody tr{transition:background-color .15s,transform .2s,box-shadow .2s}
+.lscroll tbody tr:hover td:first-child{padding-left:18px;transition:padding .2s}
+table:not(#list) tbody tr:hover{background:rgba(255,176,0,.08)}
+button,.btn{position:relative;overflow:hidden}
+.rip{position:absolute;border-radius:50%;background:rgba(255,244,223,.45);transform:scale(0);animation:ripple .6s ease-out forwards;pointer-events:none}
+@keyframes ripple{to{transform:scale(1);opacity:0}}
+.coin{position:fixed;width:12px;height:12px;border-radius:50%;background:#ffb000;border:1.5px solid #fff4df;pointer-events:none;z-index:60;animation:burst 1s cubic-bezier(.2,.7,.3,1) forwards}
+@keyframes burst{to{transform:translate(var(--x),var(--y)) scale(.4);opacity:0}}
+#head{animation:rise .7s 1s backwards}
+.msg{animation:rise .5s ease-out backwards}
+@media(prefers-reduced-motion:reduce){body,.hero h2,#pipe .amt.l,#pipe rect,#head,.msg,.rip,.coin{animation:none}.hero h2{-webkit-text-fill-color:var(--ink);background:none}#bar{display:none}}
 /* problem cards */
 .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin:14px 0 18px}
 .card{border:1px solid var(--line);border-left:5px solid var(--leak);padding:12px 14px;background:rgba(255,255,255,.04)}
@@ -438,5 +461,18 @@ $("sample").click();
  secs.forEach(function(x){x.classList.add('rv');io.observe(x)});
  var mk=document.getElementById('detail');
  mk.addEventListener('click',function(e){if(e.target.id==='mark'){setTimeout(function(){var b=document.getElementById('mark');if(b){b.classList.remove('pop');void b.offsetWidth;b.classList.add('pop')}},0)}});
+})();
+
+(function(){
+ if(RM)return;
+ var bar=document.createElement('div');bar.id='bar';document.body.appendChild(bar);
+ function pr(){var m=document.documentElement.scrollHeight-innerHeight;bar.style.transform='scaleX('+(m>0?scrollY/m:0)+')'}
+ addEventListener('scroll',pr,{passive:true});pr();
+ document.addEventListener('click',function(e){var b=e.target.closest('button,.btn');if(!b)return;
+  var r=b.getBoundingClientRect(),d=Math.max(r.width,r.height)*2,s=document.createElement('span');s.className='rip';
+  s.style.cssText='width:'+d+'px;height:'+d+'px;left:'+(e.clientX-r.left-d/2)+'px;top:'+(e.clientY-r.top-d/2)+'px';b.appendChild(s);setTimeout(function(){s.remove()},650);
+  if(b.id==='mark'&&/Mark as done/.test(b.textContent)){for(var i=0;i<10;i++){var c=document.createElement('i');c.className='coin';var a=Math.PI*2*i/10;
+   c.style.left=(r.left+r.width/2)+'px';c.style.top=(r.top+r.height/2)+'px';c.style.setProperty('--x',Math.cos(a)*(50+Math.random()*40)+'px');c.style.setProperty('--y',Math.sin(a)*(50+Math.random()*40)-20+'px');document.body.appendChild(c);setTimeout(function(c){c.remove()}.bind(null,c),1050)}}
+ });
 })();
 </script></body></html>
