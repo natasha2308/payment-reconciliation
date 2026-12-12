@@ -50,6 +50,20 @@ details.box{background:#fff;border:1px solid #d8dee5;border-radius:6px;padding:1
 details.box summary{cursor:pointer;font-weight:600;font-size:16px}
 .gl dt{font-weight:600;margin-top:8px}.gl dd{color:#5b6877}
 @media(max-width:760px){.flow{grid-template-columns:1fr}.link{border-top:0;border-left:2px solid #8793a1;padding:4px 0 4px 10px;text-align:left}.link.leak{border-left-color:#a82a1f}}
+
+.work{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:16px;margin-top:12px;align-items:start}
+.tools{display:flex;flex-wrap:wrap;gap:8px}.tools input{flex:1 1 150px;min-width:0}
+.lscroll{max-height:380px;overflow:auto;margin-top:10px;border:1px solid #d8dee5;border-radius:4px}
+.lscroll table{margin:0}.lscroll th{position:sticky;top:0;background:#f6f8fa}
+.lscroll tbody tr{cursor:pointer}.lscroll tbody tr:hover{background:#f6f8fa}
+.lscroll tbody tr[aria-selected=true]{background:#eaeffc;box-shadow:inset 3px 0 #2447b2}
+.lscroll td:nth-child(2),.lscroll th:nth-child(2){text-align:left}
+.panel{border:1px solid #d8dee5;border-radius:6px;padding:14px;background:#fff}
+.panel h3{margin:0 0 2px;font-size:16px}
+.cmp th,.cmp td{padding:6px 5px;white-space:normal;text-align:left}.cmp td:first-child{color:#5b6877}
+.cmp td.bad{background:#fbecea;color:#a82a1f;font-weight:600}
+.done{color:#1d6a45;font-weight:500}
+@media(max-width:900px){.work{grid-template-columns:minmax(0,1fr)}}
 </style></head><body>
 <header><h1>Settlement check</h1><span>See where your online payment money went missing</span></header>
 <main>
@@ -73,6 +87,11 @@ details.box summary{cursor:pointer;font-weight:600;font-size:16px}
   <h3>Where the rest of the money went</h3>
   <p class="soft">Read from top to bottom. Grey is normal. Red is money to chase.</p><div id="bridge"></div><div id="tie"></div>
 </section>
+<section><h2>Look at one problem at a time</h2><p class="soft">Pick a problem to see what the gateway recorded next to what your bank received.</p>
+<div class="work"><div>
+  <div class="tools"><input id="q" type="search" placeholder="Search by order ID or payout reference" aria-label="Search"><select id="ftype" aria-label="Problem type"></select><select id="fstat" aria-label="Status"><option value="open">Not done yet</option><option value="done">Marked done</option><option value="">All</option></select></div>
+  <div class="lscroll"><table id="list"></table></div><div class="row"><button class="alt" id="dl">Download this list (CSV)</button></div>
+</div><aside class="panel" id="detail" aria-live="polite"></aside></div></section>
 <section><h2>Which payment method is the problem?</h2><p class="soft" id="insight"></p><div class="scroll"><table id="methods"></table></div></section>
 <section id="psec"><h2>Payouts that didn't match your bank</h2><p class="soft">A payout is one batch of money covering many orders. Each has a reference number (UTR), so we can match it to your bank statement.</p><div class="scroll"><table id="payouts"></table></div></section>
 <section><h2>Customers paid, but you never got it</h2><p class="soft">The longer this sits, the harder it is to get back. Start with the oldest.</p><div class="scroll"><table id="ages"></table></div></section>
@@ -219,9 +238,10 @@ function analyse(){
   const methods=Object.keys(terms).map(m=>{const all=pay.filter(t=>t.method==m),s=all.filter(t=>t.done),c=terms[m];
     const late=s.filter(t=>t.settled&&workdays(t.created,t.settled)>t.days).length,dated=s.filter(t=>t.settled).length,sa=sum(s,t=>t.amount);
     return{method:m,collected:sum(all,t=>t.amount),bps:c.bps,charged:sa?sum(s,t=>t.fee)/sa*10000:0,overcharge:sum(s,t=>t.fee+t.tax-t.dueFee-t.dueTax),late:dated?Math.round(100*late/dated):null,overCount:s.filter(t=>t.fee>t.dueFee).length,since:Math.min(...s.filter(t=>t.fee>t.dueFee).map(t=>t.created))}});
+  const overList=settled.filter(t=>t.fee+t.tax>t.dueFee+t.dueTax),lateList=settled.filter(t=>t.settled&&workdays(t.created,t.settled)>t.days).map(t=>({...t,took:workdays(t.created,t.settled)}));
   const ages=[["Up to 14 days",0],["15 to 28 days",0],["Over 28 days",0]];
   for(const t of unsettled){const d=(asOf-t.created)/DAY;ages[d<=14?0:d<=28?1:2][1]+=t.amount}
-  return{bridge,methods,ages,unsettled,payouts:payouts.filter(p=>p.expected!==p.received).sort((a,b)=>(b.expected-b.received)-(a.expected-a.received)),unknown,hasUtr,skipped,count:tx.length};
+  return{overList,lateList,bridge,methods,ages,unsettled,payouts:payouts.filter(p=>p.expected!==p.received).sort((a,b)=>(b.expected-b.received)-(a.expected-a.received)),unknown,hasUtr,skipped,count:tx.length};
 }
 
 // ---------- render
@@ -263,7 +283,54 @@ function render(D){
   ].filter(Boolean).map((t,i)=>`${i+1}. ${t}`).join("\n")+"\n\nThanks";
   $("results").hidden=false;
 }
-$("run").onclick=e=>{try{$("runmsg").innerHTML="";render(analyse());if(e.isTrusted)$("results").scrollIntoView()}catch(e){$("results").hidden=true;$("runmsg").innerHTML=`<div class="msg">${esc(e.message)}</div>`}};
+
+// ---------- one problem at a time
+function addWork(t,n){while(n>0){t+=DAY;const d=new Date(t).getUTCDay();if(d>0&&d<6)n--}return t}
+let ITEMS=[],SEL=null,DONE={};
+try{DONE=JSON.parse(localStorage.getItem("settlement-check-done"))||{}}catch(e){}
+const saveDone=()=>{try{localStorage.setItem("settlement-check-done",JSON.stringify(DONE))}catch(e){}};
+const TYPES={never:"Never sent",short:"Payout short or missing",fee:"Fee too high",late:"Paid late",unknown:"Unexplained money"};
+function buildItems(D){
+  const G=["Gateway report","Your bank"],it=[];
+  for(const t of D.unsettled)it.push({type:"never",ref:t.id,amount:t.amount,cols:G,rows:[["Payment date",dshow(t.created),"No record",1],["Customer paid",rs(t.amount),"",0],["Gateway fee and GST",rs(t.fee+t.tax),"",0],["Should reach you",rs(t.amount-t.fee-t.tax),"Nothing received",1]],todo:"Send this order ID to the gateway and ask when it will be paid out."});
+  for(const p of D.payouts)it.push({type:"short",ref:p.utr,amount:p.expected-p.received,cols:G,rows:[["Due on",p.settled?dshow(p.settled):"No date","",0],["Orders in payout",String(p.orders),"",0],["Amount",rs(p.expected),p.received?rs(p.received):"No record",1],["Missing",rs(p.expected-p.received),"",1]],todo:"Ask the gateway for proof that this payout was sent, such as the bank's transfer reference."});
+  for(const t of D.overList)it.push({type:"fee",ref:t.id,amount:t.fee+t.tax-t.dueFee-t.dueTax,cols:["You agreed","Gateway charged"],rows:[["Payment method",esc(t.method),esc(t.method),0],["Customer paid",rs(t.amount),rs(t.amount),0],["Fee",rs(t.dueFee),rs(t.fee),t.fee>t.dueFee],["GST on fee",rs(t.dueTax),rs(t.tax),t.tax>t.dueTax]],todo:"Ask the gateway to refund the extra fee, or to show where your contract allows it."});
+  for(const t of D.lateList)it.push({type:"late",ref:t.id,amount:0,cols:["Promised","What happened"],rows:[["Payment date",dshow(t.created),dshow(t.created),0],["Paid out by",dshow(addWork(t.created,t.days)),dshow(t.settled),1],["Working days",String(t.days),String(t.took),1]],todo:"The money arrived, only late. Note it for your next review with the gateway."});
+  for(const u of D.unknown)it.push({type:"unknown",ref:u.utr,amount:u.amount,cols:G,rows:[["Reference",esc(u.utr),esc(u.utr),0],["Amount","No record",rs(u.amount),1]],todo:"Ask your bank who sent this money, then check it against your orders."});
+  it.sort((a,b)=>b.amount-a.amount);return it;
+}
+const ikey=x=>x.type+"|"+x.ref,isDone=x=>!!DONE[ikey(x)];
+function visibleItems(){const q=$("q").value.trim().toLowerCase(),t=$("ftype").value,st=$("fstat").value;
+  return ITEMS.filter(x=>(!t||x.type===t)&&(!st||(st==="done")===isDone(x))&&x.ref.toLowerCase().includes(q))}
+function drawList(){
+  const list=visibleItems();if(!list.some(x=>ikey(x)===SEL))SEL=list[0]?ikey(list[0]):null;
+  const shown=list.slice(0,300);
+  $("list").innerHTML=row(["Reference","Problem","Amount"],"th")+(shown.length?shown.map(x=>`<tr tabindex="0" data-k="${esc(ikey(x))}" aria-selected="${ikey(x)===SEL}"><td>${esc(x.ref)}</td><td>${TYPES[x.type]}${isDone(x)?' <span class="done">(done)</span>':""}</td><td>${x.amount?rs(x.amount):"Late only"}</td></tr>`).join(""):'<tr><td colspan="3" class="soft">Nothing here. Change the filters or clear the search.</td></tr>')+(list.length>shown.length?`<tr><td colspan="3" class="soft">Showing the first 300 of ${list.length}. Use search to narrow it.</td></tr>`:"");
+  drawDetail();
+}
+function drawDetail(){
+  const x=ITEMS.find(i=>ikey(i)===SEL);
+  if(!x){$("detail").innerHTML='<p class="soft">Pick a problem from the list to see both records.</p>';return}
+  $("detail").innerHTML=`<h3>${esc(x.ref)}</h3><p>${TYPES[x.type]}${x.amount?", "+rs(x.amount):""}</p>
+  <table class="cmp"><thead><tr><th></th><th>${x.cols[0]}</th><th>${x.cols[1]}</th></tr></thead><tbody>${x.rows.map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td><td class="${r[3]?"bad":""}">${r[2]}</td></tr>`).join("")}</tbody></table>
+  <h3 style="margin-top:14px">What to do</h3><p>${x.todo}</p>
+  <button id="mark" class="${isDone(x)?"alt":""}">${isDone(x)?"Mark as not done":"Mark as done"}</button>`;
+  $("mark").onclick=()=>{if(isDone(x))delete DONE[ikey(x)];else DONE[ikey(x)]=1;saveDone();drawList()};
+}
+function setupItems(D){ITEMS=buildItems(D);SEL=null;
+  const present=Object.keys(TYPES).filter(t=>ITEMS.some(x=>x.type===t));
+  $("ftype").innerHTML='<option value="">All problems</option>'+present.map(t=>`<option value="${t}">${TYPES[t]}</option>`).join("");drawList()}
+const pickRow=tr=>{SEL=tr.dataset.k;drawList();const r=document.querySelector('#list tr[aria-selected="true"]');if(r)r.focus({preventScroll:true})};
+$("list").onclick=e=>{const tr=e.target.closest("tr[data-k]");if(tr)pickRow(tr)};
+$("list").onkeydown=e=>{const tr=e.target.closest("tr[data-k]");if(!tr)return;
+  if(e.key==="Enter")pickRow(tr);
+  const n=e.key==="ArrowDown"?tr.nextElementSibling:e.key==="ArrowUp"?tr.previousElementSibling:null;
+  if(n&&n.dataset.k){e.preventDefault();pickRow(n)}};
+["q","ftype","fstat"].forEach(k=>$(k).oninput=drawList);
+$("dl").onclick=()=>{const q=v=>`"${String(v).replace(/^[=+\-@]/,"'$&").replace(/"/g,'""')}"`;
+  const csv=["reference,problem,amount_rs,status",...visibleItems().map(x=>[x.ref,TYPES[x.type],(x.amount/100).toFixed(2),isDone(x)?"Done":"Not done"].map(q).join(","))].join("\n");
+  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv"}));a.download="problems.csv";a.click()};
+$("run").onclick=e=>{try{$("runmsg").innerHTML="";const D=analyse();render(D);setupItems(D);if(e.isTrusted)$("results").scrollIntoView()}catch(e){$("results").hidden=true;$("runmsg").innerHTML=`<div class="msg">${esc(e.message)}</div>`}};
 $("copy").onclick=async()=>{try{await navigator.clipboard.writeText($("mail").value);$("copy").textContent="Copied"}catch(e){$("mail").select();$("copy").textContent="Press Ctrl+C to copy"}};
 $("sample").click();
 </script></body></html>

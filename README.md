@@ -15,6 +15,7 @@ Your files are read in your browser and never uploaded anywhere.
 - Counts working days, so weekends don't look like delays, and shows which payment method pays out late.
 - Ages payments that were collected but never paid out.
 - Checks that every rupee is accounted for from what customers paid to what the bank received.
+- Lets you open any problem and see the gateway record next to the bank record, mark it done, and download the list.
 - Ignores repeated transaction IDs, so loading the same rows twice can't double count.
 
 ## Using your own data
