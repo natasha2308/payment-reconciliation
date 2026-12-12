@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Settlement check</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#eef1f4;color:#17212b;font:14px/1.5 "IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+header{background:#fff;border-bottom:1px solid #d8dee5;padding:12px 20px;display:flex;flex-wrap:wrap;gap:6px 20px;align-items:baseline}
+header span,.soft{color:#5b6877}
+h1{font-size:16px}h2{font-size:17px;margin-bottom:2px}h3{font-size:14px;margin:14px 0 4px}
+main{max-width:1080px;margin:auto;padding:16px;display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
+section{background:#fff;border:1px solid #d8dee5;border-radius:6px;padding:18px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;margin-top:10px}
+label{display:block;font-weight:500;margin-bottom:3px}
+input,select,textarea{font:inherit;color:inherit;border:1px solid #c5ced8;border-radius:4px;padding:6px 9px;background:#fff;max-width:100%}
+input[type=file]{padding:5px;width:100%}
+button,.btn{font:inherit;font-weight:500;background:#2447b2;color:#fff;border:0;border-radius:4px;padding:7px 14px;cursor:pointer;text-decoration:none;display:inline-block}
+button.alt,.btn.alt{background:#fff;color:#17212b;border:1px solid #c5ced8}
+:focus-visible{outline:2px solid #2447b2;outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:12px}
+.msg{margin-top:10px;padding:8px 10px;border-radius:4px;background:#fbecea;color:#7d2018}
+.ok{background:#e9f4ee;color:#1d5a3b}
+.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;margin-top:10px}
+th,td{padding:7px 10px;border-bottom:1px solid #d8dee5;text-align:right;white-space:nowrap}
+th{color:#5b6877;font-weight:500;font-size:13px}th:first-child,td:first-child{text-align:left}
+td.bad{color:#a82a1f;font-weight:600;background:#fbecea}
+td input{width:80px;text-align:right}
+.step{display:grid;grid-template-columns:220px 1fr 140px;gap:12px;align-items:center;padding:5px 0}
+.track{position:relative;height:16px}.track i{position:absolute;top:0;bottom:0;min-width:2px;background:#2447b2}
+.step.out i{background:#8793a1}.step.bad i{background:#a82a1f}.step.bad b{color:#a82a1f}.step b{text-align:right;font-weight:600}
+textarea{width:100%;min-height:230px;margin:10px 0}
+[hidden]{display:none!important}
+@media(max-width:640px){.step{grid-template-columns:1fr auto}.track{grid-column:1/-1;grid-row:2}}
+</style></head><body>
+<header><h1>Settlement check</h1><span>Find where money is short, late or missing between your payment gateway and your bank</span></header>
+<main>
+<section>
+  <h2>1. Add your data</h2>
+  <p class="soft">Everything runs in your browser. Your files are never uploaded anywhere. Use CSV files, with amounts in rupees and dates like 2026-11-30 or 30/11/2026.</p>
+  <div class="grid">
+    <div><label for="ftx">Gateway report (transactions)</label><input id="ftx" type="file" accept=".csv,text/csv"></div>
+    <div><label for="fbk">Bank statement (credits)</label><input id="fbk" type="file" accept=".csv,text/csv"></div>
+  </div>
+  <div class="row"><button id="sample" class="alt">Try with sample data</button><a class="btn alt" id="t1" download="gateway-template.csv">Download gateway template</a><a class="btn alt" id="t2" download="bank-template.csv">Download bank template</a></div>
+  <div id="loadmsg"></div>
+</section>
+<section id="mapping" hidden>
+  <h2>2. Match your columns</h2>
+  <p class="soft">We guessed from your column names. Fix anything that's wrong.</p>
+  <h3>Gateway report</h3><div class="grid" id="mtx"></div>
+  <h3>Bank statement</h3><div class="grid" id="mbk"></div>
+</section>
+<section id="terms" hidden>
+  <h2>3. Agreed terms</h2>
+  <p class="soft" id="termnote"></p>
+  <div class="scroll"><table id="tt"></table></div>
+  <div class="row"><label for="gst" style="margin:0">GST on fees (%)</label><input id="gst" type="number" min="0" step="0.01" value="18" style="width:80px"><button id="run">Check settlements</button></div>
+  <div id="runmsg"></div>
+</section>
+<div id="results" hidden style="display:grid;gap:16px;grid-template-columns:minmax(0,1fr)">
+<section><h2 id="head"></h2><p class="soft">From what customers paid to what reached the bank. Red is money to chase.</p><div id="bridge"></div><div id="tie"></div></section>
+<section><h2>Which payment method is costing you</h2><p class="soft" id="insight"></p><div class="scroll"><table id="methods"></table></div></section>
+<section id="psec"><h2>Payouts that don't match the bank</h2><p class="soft">Each payout covers many orders and is matched by its UTR.</p><div class="scroll"><table id="payouts"></table></div></section>
+<section><h2>Paid by customers, never paid out</h2><div class="scroll"><table id="ages"></table></div></section>
+<section><h2>Email to the gateway</h2><p class="soft">Written from the findings above. Check it before sending.</p><textarea id="mail" aria-label="Email to the gateway"></textarea><button id="copy">Copy email</button></section>
+</div>
+</main>
+<script>
+const SAMPLE=/*SAMPLE*/;
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const rs=n=>(n<0?"−":"")+"₹"+(Math.abs(n)/100).toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2});
+
+// ---------- templates
+const TPL1="id,type,method,created,amount,fee,tax,settled,utr\npay_001,payment,UPI,2026-11-03,1499.00,0.00,0.00,2026-11-04,UTR1104\npay_002,payment,Card,2026-11-03,2599.00,51.98,9.36,2026-11-05,UTR1105\nrfnd_001,refund,Card,2026-11-09,2599.00,0,0,2026-11-09,UTR1109\n";
+const TPL2="utr,credited_on,amount\nUTR1104,2026-11-04,1499.00\nUTR1105,2026-11-05,2540.66\n";
+$("t1").href="data:text/csv;charset=utf-8,"+encodeURIComponent(TPL1);$("t2").href="data:text/csv;charset=utf-8,"+encodeURIComponent(TPL2);
+
+// ---------- parsing
+function parseCSV(text){
+  text=text.replace(/^﻿/,"");const rows=[];let row=[],f="",q=false;
+  for(let i=0;i<text.length;i++){const c=text[i];
+    if(q){if(c=='"'){if(text[i+1]=='"'){f+='"';i++}else q=false}else f+=c}
+    else if(c=='"')q=true;else if(c==",")(row.push(f),f="");
+    else if(c=="\n"||c=="\r"){if(c=="\r"&&text[i+1]=="\n")i++;row.push(f);f="";if(row.some(x=>x.trim()!==""))rows.push(row);row=[]}
+    else f+=c}
+  row.push(f);if(row.some(x=>x.trim()!==""))rows.push(row);
+  if(!rows.length)return{headers:[],rows:[]};
+  return{headers:rows[0].map(h=>h.trim()),rows:rows.slice(1)};
+}
+const toPaise=v=>{const s=String(v??"").replace(/[₹,\s]|rs\.?|inr/gi,"");if(s==="")return null;const n=Number(s);return Number.isFinite(n)?Math.round(n*100):null};
+function toDate(v){
+  const s=String(v??"").trim();let m;
+  if(m=s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/))return Date.UTC(+m[1],+m[2]-1,+m[3]);
+  if(m=s.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})/))return Date.UTC(+m[3],+m[2]-1,+m[1]);
+  return null;
+}
+const DAY=864e5,iso=t=>new Date(t).toISOString().slice(0,10);
+const dshow=t=>new Date(t).toLocaleDateString("en-GB",{day:"numeric",month:"short",timeZone:"UTC"});
+function workdays(a,b){let n=0;for(let t=a+DAY;t<=b;t+=DAY){const d=new Date(t).getUTCDay();if(d>0&&d<6)n++}return n}
+
+// ---------- column mapping
+const TXF=[["id","Transaction ID",1,["id","payment id","entity","txn"]],["amount","Amount",1,["amount","gross"]],["method","Payment method",1,["method","mode"]],["created","Payment date",1,["created","paid","date"]],["fee","Fee",1,["fee","mdr","charge"]],["tax","GST on fee",0,["tax","gst"]],["type","Type (payment or refund)",0,["type","kind"]],["settled","Settled date",0,["settled"]],["utr","Settlement reference (UTR)",0,["utr","settlement"]]];
+const BKF=[["utr","Settlement reference (UTR)",1,["utr","reference","narration","ref"]],["amount","Amount credited",1,["amount","credit"]],["date","Credit date",0,["credited","date"]]];
+let files={tx:null,bk:null},maps={tx:{},bk:{}};
+function guess(headers,keys){const low=headers.map(h=>h.toLowerCase());for(const k of keys){const i=low.findIndex(h=>h===k);if(i>=0)return i}for(const k of keys){const i=low.findIndex(h=>h.includes(k));if(i>=0)return i}return -1}
+function mapUI(el,fields,file,store){
+  el.innerHTML=fields.map(([k,label,req,keys])=>{
+    if(!(k in store))store[k]=guess(file.headers,keys);
+    return `<div><label for="m_${el.id}_${k}">${label}${req?"":" (optional)"}</label><select id="m_${el.id}_${k}" data-k="${k}">${req?"":'<option value="-1">None</option>'}${req&&store[k]<0?'<option value="-1">Choose a column</option>':""}${file.headers.map((h,i)=>`<option value="${i}" ${store[k]===i?"selected":""}>${esc(h)}</option>`).join("")}</select></div>`}).join("");
+  el.onchange=e=>{store[e.target.dataset.k]=+e.target.value;if(el.id==="mtx")fillTerms()};
+}
+function afterLoad(){
+  $("mapping").hidden=!(files.tx&&files.bk);if(!(files.tx&&files.bk))return;
+  mapUI($("mtx"),TXF,files.tx,maps.tx);mapUI($("mbk"),BKF,files.bk,maps.bk);fillTerms();$("terms").hidden=false;
+}
+async function readFile(input,key){
+  const f=input.files[0];if(!f)return;
+  if(f.size>25e6){$("loadmsg").innerHTML='<div class="msg">That file is over 25 MB. Split it by month and try again.</div>';return}
+  const p=parseCSV(await f.text());
+  if(p.headers.length<2||!p.rows.length){$("loadmsg").innerHTML=`<div class="msg">${esc(f.name)} looks empty or isn't a CSV. Export it as CSV and try again.</div>`;return}
+  files[key]=p;maps[key]={};$("loadmsg").innerHTML=`<div class="msg ok">Loaded ${p.rows.length.toLocaleString("en-IN")} rows from ${esc(f.name)}.</div>`;afterLoad();
+}
+$("ftx").onchange=()=>readFile($("ftx"),"tx");$("fbk").onchange=()=>readFile($("fbk"),"bk");
+$("sample").onclick=()=>{
+  files.tx=parseCSV(SAMPLE.tx);files.bk=parseCSV(SAMPLE.bk);maps={tx:{},bk:{}};
+  $("loadmsg").innerHTML='<div class="msg ok">Sample data loaded. It is made up, with problems planted on purpose.</div>';
+  afterLoad();fillTerms(SAMPLE.terms);$("run").click();
+};
+
+// ---------- agreed terms
+function fillTerms(preset){
+  const m=maps.tx,rows=files.tx.rows,seen={};
+  if(m.method>=0)for(const r of rows){const k=(r[m.method]||"").trim();if(!k)continue;
+    const o=seen[k]||(seen[k]={n:0,rates:{}});o.n++;
+    const a=toPaise(r[m.amount]),f=m.fee>=0?toPaise(r[m.fee]):null;
+    if(a>0&&f!=null){const rt=(f/a*100).toFixed(2);o.rates[rt]=(o.rates[rt]||0)+1}}
+  const names=Object.keys(seen).sort((a,b)=>seen[b].n-seen[a].n).slice(0,12);
+  $("termnote").textContent=preset?"Example contract rates for the sample data.":"Prefilled with the most common rate in your file. Replace these with the rates in your gateway contract, otherwise overcharges can't show up.";
+  $("tt").innerHTML=`<tr><th>Method</th><th>Fee rate (%)</th><th>Paid out within (working days)</th></tr>`+names.map(n=>{
+    const top=Object.entries(seen[n].rates).sort((a,b)=>b[1]-a[1])[0],p=preset&&preset[n];
+    return `<tr data-m="${esc(n)}"><td>${esc(n)}</td><td><input type="number" step="0.01" min="0" aria-label="Fee rate for ${esc(n)}" value="${p?p[0]:top?top[0]:0}"></td><td><input type="number" step="1" min="0" aria-label="Payout days for ${esc(n)}" value="${p?p[1]:2}"></td></tr>`}).join("");
+}
+
+// ---------- analysis
+function analyse(){
+  const T=files.tx,B=files.bk,mt=maps.tx,mb=maps.bk,gst=(+$("gst").value||0)/100,asOf=Date.UTC(...new Date().toISOString().slice(0,10).split("-").map((x,i)=>i==1?x-1:+x));
+  for(const [k,,req] of TXF)if(req&&!(mt[k]>=0))throw new Error(`Choose a gateway column for "${TXF.find(f=>f[0]==k)[1]}".`);
+  for(const [k,,req] of BKF)if(req&&!(mb[k]>=0))throw new Error(`Choose a bank column for "${BKF.find(f=>f[0]==k)[1]}".`);
+  const terms={};document.querySelectorAll("#tt tr[data-m]").forEach(tr=>{const i=tr.querySelectorAll("input");terms[tr.dataset.m]={bps:Math.round(+i[0].value*100),days:+i[1].value}});
+  const hasUtr=mt.utr>=0,hasTax=mt.tax>=0,skipped={bad:0,dup:0,nomethod:0},ids=new Set(),tx=[];
+  for(const r of T.rows){
+    const id=(r[mt.id]||"").trim(),amount=toPaise(r[mt.amount]),created=toDate(r[mt.created]),fee=toPaise(r[mt.fee]);
+    if(!id||amount==null||created==null||fee==null){skipped.bad++;continue}
+    if(ids.has(id)){skipped.dup++;continue}ids.add(id);
+    const method=(r[mt.method]||"").trim(),type=mt.type>=0&&/refund/i.test(r[mt.type]||"")?"refund":"payment";
+    const utr=hasUtr?(r[mt.utr]||"").trim():"",settled=mt.settled>=0?toDate(r[mt.settled]):null;
+    const done=hasUtr?utr!=="":settled!=null,tax=hasTax?(toPaise(r[mt.tax])||0):0;
+    tx.push({id,type,method,created,amount,fee,tax,utr,settled,done});
+  }
+  if(!tx.length)throw new Error("No usable rows in the gateway file. Check that the amount, date and fee columns are right.");
+  const bank=[];for(const r of B.rows){const u=(r[mb.utr]||"").trim(),a=toPaise(r[mb.amount]);if(!u||a==null){skipped.bad++;continue}bank.push({utr:u,amount:a})}
+  const pay=tx.filter(t=>t.type=="payment"),sum=(a,f)=>a.reduce((s,x)=>s+f(x),0);
+  for(const t of pay){const c=terms[t.method]||{bps:0,days:2};t.dueFee=Math.round(t.amount*c.bps/10000);t.dueTax=hasTax?Math.round(t.dueFee*gst):0;t.days=c.days}
+  const settled=pay.filter(t=>t.done),unsettled=pay.filter(t=>!t.done);
+  const pm={};for(const t of tx.filter(t=>t.done&&t.utr)){const p=pm[t.utr]||(pm[t.utr]={utr:t.utr,orders:0,expected:0,settled:null});p.orders++;p.expected+=t.type=="payment"?t.amount-t.fee-t.tax:-t.amount;if(t.settled&&(!p.settled||t.settled<p.settled))p.settled=t.settled}
+  const got={};for(const b of bank)got[b.utr]=(got[b.utr]||0)+b.amount;
+  const payouts=Object.values(pm);for(const p of payouts)p.received=got[p.utr]||0;
+  const unknown=Object.keys(got).filter(u=>!pm[u]).map(u=>({utr:u,amount:got[u]}));
+  const bridge={collected:sum(pay,t=>t.amount),unsettled:sum(unsettled,t=>t.amount),fee:sum(settled,t=>t.dueFee+t.dueTax),overcharge:sum(settled,t=>t.fee+t.tax-t.dueFee-t.dueTax),refunds:sum(tx.filter(t=>t.type=="refund"&&t.done),t=>t.amount),payout_gap:hasUtr?sum(payouts,p=>p.expected-p.received):0,unknown:sum(unknown,u=>u.amount),received:sum(bank,b=>b.amount)};
+  const methods=Object.keys(terms).map(m=>{const all=pay.filter(t=>t.method==m),s=all.filter(t=>t.done),c=terms[m];
+    const late=s.filter(t=>t.settled&&workdays(t.created,t.settled)>t.days).length,dated=s.filter(t=>t.settled).length,sa=sum(s,t=>t.amount);
+    return{method:m,collected:sum(all,t=>t.amount),bps:c.bps,charged:sa?sum(s,t=>t.fee)/sa*10000:0,overcharge:sum(s,t=>t.fee+t.tax-t.dueFee-t.dueTax),late:dated?Math.round(100*late/dated):null,overCount:s.filter(t=>t.fee>t.dueFee).length,since:Math.min(...s.filter(t=>t.fee>t.dueFee).map(t=>t.created))}});
+  const ages=[["Up to 14 days",0],["15 to 28 days",0],["Over 28 days",0]];
+  for(const t of unsettled){const d=(asOf-t.created)/DAY;ages[d<=14?0:d<=28?1:2][1]+=t.amount}
+  return{bridge,methods,ages,unsettled,payouts:payouts.filter(p=>p.expected!==p.received).sort((a,b)=>(b.expected-b.received)-(a.expected-a.received)),unknown,hasUtr,skipped,count:tx.length};
+}
+
+// ---------- render
+const row=(cells,tag="td")=>`<tr>${cells.map(c=>Array.isArray(c)?`<${tag} class="${c[1]}">${c[0]}</${tag}>`:`<${tag}>${c}</${tag}>`).join("")}</tr>`;
+function render(D){
+  const b=D.bridge,chase=b.unsettled+Math.max(b.overcharge,0)+Math.max(b.payout_gap,0);
+  $("head").textContent=chase>0?`${rs(chase)} needs chasing`:"Nothing needs chasing";
+  let left=b.collected;const W=Math.max(b.collected,1);
+  const bar=(l,v,s,c="")=>`<div class="step ${c}"><span>${l}</span><div class="track"><i style="left:${Math.max(s,0)/W*100}%;width:${Math.abs(v)/W*100}%"></i></div><b>${rs(v)}</b></div>`;
+  const steps=[["Agreed fee and GST","fee","out"],["Refunds","refunds","out"],["Fee above contract","overcharge","bad"],["Never paid out","unsettled","bad"],["Payouts missing or short","payout_gap","bad"]];
+  let html=bar("Customers paid",b.collected,0);
+  for(const [l,k,c] of steps){left-=b[k];html+=bar(l,b[k],Math.min(left,left+b[k]),c)}
+  if(b.unknown){left+=b.unknown;html+=bar("Credits with no matching order",b.unknown,Math.min(left,left-b.unknown),"out")}
+  $("bridge").innerHTML=html+bar("Reached the bank",b.received,0);
+  const tie=b.collected-b.unsettled-b.fee-b.overcharge-b.refunds-b.payout_gap+b.unknown-b.received;
+  const dropped=D.skipped.bad+D.skipped.dup;
+  $("tie").innerHTML=`<div class="msg ${tie===0&&!dropped?"ok":""}">${tie===0?"Every rupee is accounted for.":`The steps are off by ${rs(tie)}, so check your columns.`} Read ${D.count.toLocaleString("en-IN")} gateway rows.${D.skipped.dup?` Ignored ${D.skipped.dup} repeated transaction IDs.`:""}${D.skipped.bad?` Skipped ${D.skipped.bad} rows with a missing ID, amount, date or fee.`:""}</div>`;
+  $("methods").innerHTML=row(["Method","Collected","Agreed rate","Charged rate","Overcharged","Paid out late"],"th")+D.methods.map(m=>row([esc(m.method),rs(m.collected),(m.bps/100).toFixed(2)+"%",[(m.charged/100).toFixed(2)+"%",m.overcharge>0?"bad":""],[rs(m.overcharge),m.overcharge>0?"bad":""],[m.late==null?"No dates":m.late+"%",m.late>10?"bad":""]])).join("");
+  const over=D.methods.filter(m=>m.overcharge>0),slow=D.methods.filter(m=>m.late>10);
+  $("insight").textContent=(over.length?over.map(m=>`${m.method} fees went above the agreed rate from ${dshow(m.since)}.`).join(" "):"No fees above the agreed rates.")+" "+(slow.length?slow.map(m=>`${m.late}% of ${m.method.toLowerCase()} payments were paid out late.`).join(" "):"No method is paying out late.");
+  $("psec").hidden=!D.hasUtr;
+  $("payouts").innerHTML=D.payouts.length?row(["UTR","Orders and refunds","Due on","Expected","Received","Gap"],"th")+D.payouts.map(p=>row([esc(p.utr),p.orders,p.settled?dshow(p.settled):"No date",rs(p.expected),rs(p.received),[rs(p.expected-p.received),"bad"]])).join(""):'<tr><td>Every payout matches the bank.</td></tr>';
+  $("ages").innerHTML=row(["Age","Amount"],"th")+D.ages.map(([k,v])=>row([k,rs(v)])).join("")+row([`Total, ${D.unsettled.length} payments`,rs(b.unsettled)]);
+  const ids=D.unsettled.map(u=>u.id);
+  $("mail").value=`Subject: Settlement differences\n\nHi team,\n\nPlease look into these:\n\n`+[
+    over.length?`${over.reduce((s,m)=>s+m.overCount,0)} payments were charged above our agreed rate. Extra fee with GST: ${rs(b.overcharge)}.`:"",
+    D.payouts.length?`Payouts that don't match our bank statement:\n${D.payouts.map(p=>`   ${p.utr}: expected ${rs(p.expected)}, received ${rs(p.received)}`).join("\n")}`:"",
+    D.unsettled.length?`${D.unsettled.length} captured payments were never paid out, worth ${rs(b.unsettled)}. IDs:\n   ${ids.slice(0,60).join(", ")}${ids.length>60?` and ${ids.length-60} more`:""}`:""
+  ].filter(Boolean).map((t,i)=>`${i+1}. ${t}`).join("\n")+"\n\nThanks";
+  $("results").hidden=false;
+}
+$("run").onclick=()=>{try{$("runmsg").innerHTML="";render(analyse())}catch(e){$("results").hidden=true;$("runmsg").innerHTML=`<div class="msg">${esc(e.message)}</div>`}};
+$("copy").onclick=async()=>{try{await navigator.clipboard.writeText($("mail").value);$("copy").textContent="Copied"}catch(e){$("mail").select();$("copy").textContent="Press Ctrl+C to copy"}};
+</script></body></html>

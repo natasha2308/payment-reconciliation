@@ -1,4 +1,4 @@
-"""Loads the files into SQLite, finds where money leaks, and builds docs/index.html."""
+"""Loads the files into SQLite, finds where money leaks, and builds docs/sample-report.html."""
 import csv, json, sqlite3
 from datetime import date, timedelta
 
@@ -76,7 +76,7 @@ data = {"bridge": bridge, "methods": methods, "ages": ages, "unsettled": unsettl
         "over_count": one("SELECT COUNT(*) FROM checked WHERE utr<>'' AND fee>due_fee")}
 with open("page.html", encoding="utf-8") as f:
     page = f.read().replace("/*DATA*/", json.dumps(data))
-with open("docs/index.html", "w", encoding="utf-8") as f:
+with open("docs/sample-report.html", "w", encoding="utf-8") as f:
     f.write(page)
 print({k: v / 100 for k, v in bridge.items()})
 print("overcharge since", data["over_since"], data["over_count"], "| late %", {m["method"]: m["late_pct"] for m in methods})
