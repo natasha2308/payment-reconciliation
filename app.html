@@ -30,39 +30,85 @@ td input{width:80px;text-align:right}
 textarea{width:100%;min-height:230px;margin:10px 0}
 [hidden]{display:none!important}
 @media(max-width:640px){.step{grid-template-columns:1fr auto}.track{grid-column:1/-1;grid-row:2}}
+
+.hero p{max-width:70ch}
+.flow{display:grid;grid-template-columns:1fr 130px 1fr 130px 1fr;gap:8px;margin-top:16px;align-items:center}
+.node{border:1px solid #c5ced8;border-radius:6px;padding:12px;background:#f6f8fa;height:100%}
+.node b{display:block;font-size:15px;margin-bottom:2px}
+.link{text-align:center;font-size:13px;color:#5b6877;border-top:2px solid #8793a1;padding-top:6px}
+.link.leak{color:#a82a1f;border-color:#a82a1f;font-weight:500}
+.leakline{color:#a82a1f;font-weight:500;margin-top:6px}
+.cta{margin-top:16px}#demo{margin:0 0 12px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin:14px 0 18px}
+.card{border:1px solid #d8dee5;border-left:5px solid #a82a1f;border-radius:6px;padding:12px 14px;background:#fff}
+.card.good{border-left-color:#1d6a45}
+.card h3{margin:0 0 2px;font-size:14px}
+.card .tag{font-size:13px;font-weight:600;color:#a82a1f}.card.good .tag{color:#1d6a45}
+.card .big{font-size:22px;font-weight:600;margin-top:4px}
+.card p{margin:4px 0}.card .do{font-weight:500;margin-top:8px}
+details.box{background:#fff;border:1px solid #d8dee5;border-radius:6px;padding:14px 18px}
+details.box summary{cursor:pointer;font-weight:600;font-size:16px}
+.gl dt{font-weight:600;margin-top:8px}.gl dd{color:#5b6877}
+@media(max-width:760px){.flow{grid-template-columns:1fr}.link{border-top:0;border-left:2px solid #8793a1;padding:4px 0 4px 10px;text-align:left}.link.leak{border-left-color:#a82a1f}}
 </style></head><body>
-<header><h1>Settlement check</h1><span>Find where money is short, late or missing between your payment gateway and your bank</span></header>
+<header><h1>Settlement check</h1><span>See where your online payment money went missing</span></header>
 <main>
-<section>
-  <h2>1. Add your data</h2>
-  <p class="soft">Everything runs in your browser. Your files are never uploaded anywhere. Use CSV files, with amounts in rupees and dates like 2026-11-30 or 30/11/2026.</p>
-  <div class="grid">
-    <div><label for="ftx">Gateway report (transactions)</label><input id="ftx" type="file" accept=".csv,text/csv"></div>
-    <div><label for="fbk">Bank statement (credits)</label><input id="fbk" type="file" accept=".csv,text/csv"></div>
+<section class="hero">
+  <h2>Did all the money from your customers reach your bank?</h2>
+  <p class="soft">Online payments don't come straight to you. A payment gateway (like Razorpay or Cashfree) collects them, keeps a small fee, and sends the rest to your bank in batches. Money can go missing along the way, and nobody tells you. This tool checks every order.</p>
+  <div class="flow" aria-label="How a payment travels">
+    <div class="node"><b>Customer pays ₹1,000</b><span class="soft">for a dress on your website</span></div>
+    <div class="link">pays the gateway</div>
+    <div class="node"><b>Gateway keeps ₹23.60</b><span class="soft">its fee plus GST, then sends ₹976.40</span><div class="leakline">Leak 1: never sent, or fee too high</div></div>
+    <div class="link leak">Leak 2: payout short or missing</div>
+    <div class="node"><b>Your bank gets ₹976.40</b><span class="soft">in a batch payout covering many orders</span></div>
   </div>
-  <div class="row"><button id="sample" class="alt">Try with sample data</button><a class="btn alt" id="t1" download="gateway-template.csv">Download gateway template</a><a class="btn alt" id="t2" download="bank-template.csv">Download bank template</a></div>
-  <div id="loadmsg"></div>
-</section>
-<section id="mapping" hidden>
-  <h2>2. Match your columns</h2>
-  <p class="soft">We guessed from your column names. Fix anything that's wrong.</p>
-  <h3>Gateway report</h3><div class="grid" id="mtx"></div>
-  <h3>Bank statement</h3><div class="grid" id="mbk"></div>
-</section>
-<section id="terms" hidden>
-  <h2>3. Agreed terms</h2>
-  <p class="soft" id="termnote"></p>
-  <div class="scroll"><table id="tt"></table></div>
-  <div class="row"><label for="gst" style="margin:0">GST on fees (%)</label><input id="gst" type="number" min="0" step="0.01" value="18" style="width:80px"><button id="run">Check settlements</button></div>
-  <div id="runmsg"></div>
+  <div class="row cta"><a class="btn" href="#own">Check my own files</a><span class="soft">The numbers below are made-up examples.</span></div>
 </section>
 <div id="results" hidden style="display:grid;gap:16px;grid-template-columns:minmax(0,1fr)">
-<section><h2 id="head"></h2><p class="soft">From what customers paid to what reached the bank. Red is money to chase.</p><div id="bridge"></div><div id="tie"></div></section>
-<section><h2>Which payment method is costing you</h2><p class="soft" id="insight"></p><div class="scroll"><table id="methods"></table></div></section>
-<section id="psec"><h2>Payouts that don't match the bank</h2><p class="soft">Each payout covers many orders and is matched by its UTR.</p><div class="scroll"><table id="payouts"></table></div></section>
-<section><h2>Paid by customers, never paid out</h2><div class="scroll"><table id="ages"></table></div></section>
+<section>
+  <div id="demo" class="msg ok" hidden>You are looking at example data, with problems added on purpose. Add your own files further down.</div>
+  <h2 id="head"></h2><p class="soft" id="headsub"></p>
+  <div class="cards" id="cards"></div>
+  <h3>Where the rest of the money went</h3>
+  <p class="soft">Read from top to bottom. Grey is normal. Red is money to chase.</p><div id="bridge"></div><div id="tie"></div>
+</section>
+<section><h2>Which payment method is the problem?</h2><p class="soft" id="insight"></p><div class="scroll"><table id="methods"></table></div></section>
+<section id="psec"><h2>Payouts that didn't match your bank</h2><p class="soft">A payout is one batch of money covering many orders. Each has a reference number (UTR), so we can match it to your bank statement.</p><div class="scroll"><table id="payouts"></table></div></section>
+<section><h2>Customers paid, but you never got it</h2><p class="soft">The longer this sits, the harder it is to get back. Start with the oldest.</p><div class="scroll"><table id="ages"></table></div></section>
 <section><h2>Email to the gateway</h2><p class="soft">Written from the findings above. Check it before sending.</p><textarea id="mail" aria-label="Email to the gateway"></textarea><button id="copy">Copy email</button></section>
 </div>
+<section id="own">
+  <h2>Check your own payments</h2>
+  <p class="soft">You need two files, both saved as CSV: the report from your gateway's dashboard and your bank statement. Everything stays in your browser and nothing is uploaded.</p>
+  <div class="grid">
+    <div><label for="ftx">1. Gateway report</label><input id="ftx" type="file" accept=".csv,text/csv"></div>
+    <div><label for="fbk">2. Bank statement</label><input id="fbk" type="file" accept=".csv,text/csv"></div>
+  </div>
+  <div class="row"><button id="sample" class="alt">Show the example again</button><a class="btn alt" id="t1" download="gateway-template.csv">Download gateway template</a><a class="btn alt" id="t2" download="bank-template.csv">Download bank template</a></div>
+  <div id="loadmsg"></div>
+</section>
+<details id="mapping" class="box" hidden>
+  <summary>Check the columns we matched</summary>
+  <p class="soft" style="margin-top:6px">We matched them by name. If a box is wrong, pick the right column from your file.</p>
+  <h3>Gateway report</h3><div class="grid" id="mtx"></div>
+  <h3>Bank statement</h3><div class="grid" id="mbk"></div>
+</details>
+<section id="terms" hidden>
+  <h2>Your agreed fees</h2>
+  <p class="soft" id="termnote"></p>
+  <div class="scroll"><table id="tt"></table></div>
+  <div class="row"><label for="gst" style="margin:0">GST on fees (%)</label><input id="gst" type="number" min="0" step="0.01" value="18" style="width:80px"><button id="run">Check my payments</button></div>
+  <div id="runmsg"></div>
+</section>
+<details class="box"><summary>What do these words mean?</summary>
+<dl class="gl">
+<dt>Payment gateway</dt><dd>The company that collects your customers' payments, such as Razorpay, Cashfree or PayU.</dd>
+<dt>Payout (settlement)</dt><dd>A batch of money the gateway sends to your bank. One payout usually covers many orders.</dd>
+<dt>UTR</dt><dd>The reference number of a payout. It appears on both the gateway report and your bank statement, which is how we match them.</dd>
+<dt>Fee and GST</dt><dd>What the gateway charges per payment, plus 18% GST on that fee. Your contract says the rate.</dd>
+<dt>Paid out late</dt><dd>The gateway promised money within a few working days and took longer. The money isn't lost, only slow.</dd>
+</dl></details>
 </main>
 <script>
 const SAMPLE=/*SAMPLE*/;
@@ -112,19 +158,22 @@ function mapUI(el,fields,file,store){
 function afterLoad(){
   $("mapping").hidden=!(files.tx&&files.bk);if(!(files.tx&&files.bk))return;
   mapUI($("mtx"),TXF,files.tx,maps.tx);mapUI($("mbk"),BKF,files.bk,maps.bk);fillTerms();$("terms").hidden=false;
+  $("mapping").open=!(TXF.every(([k,,r])=>!r||maps.tx[k]>=0)&&BKF.every(([k,,r])=>!r||maps.bk[k]>=0));
 }
 async function readFile(input,key){
   const f=input.files[0];if(!f)return;
   if(f.size>25e6){$("loadmsg").innerHTML='<div class="msg">That file is over 25 MB. Split it by month and try again.</div>';return}
   const p=parseCSV(await f.text());
   if(p.headers.length<2||!p.rows.length){$("loadmsg").innerHTML=`<div class="msg">${esc(f.name)} looks empty or isn't a CSV. Export it as CSV and try again.</div>`;return}
-  files[key]=p;maps[key]={};$("loadmsg").innerHTML=`<div class="msg ok">Loaded ${p.rows.length.toLocaleString("en-IN")} rows from ${esc(f.name)}.</div>`;afterLoad();
+  files[key]=p;maps[key]={};$("demo").hidden=true;$("loadmsg").innerHTML=`<div class="msg ok">Loaded ${p.rows.length.toLocaleString("en-IN")} rows from ${esc(f.name)}.</div>`;afterLoad();
 }
 $("ftx").onchange=()=>readFile($("ftx"),"tx");$("fbk").onchange=()=>readFile($("fbk"),"bk");
-$("sample").onclick=()=>{
+$("sample").onclick=e=>{
   files.tx=parseCSV(SAMPLE.tx);files.bk=parseCSV(SAMPLE.bk);maps={tx:{},bk:{}};
   $("loadmsg").innerHTML='<div class="msg ok">Sample data loaded. It is made up, with problems planted on purpose.</div>';
   afterLoad();fillTerms(SAMPLE.terms);$("run").click();
+  $("mapping").hidden=true;$("terms").hidden=true;$("loadmsg").innerHTML="";$("demo").hidden=false;
+  if(e&&e.isTrusted)$("results").scrollIntoView();
 };
 
 // ---------- agreed terms
@@ -180,21 +229,31 @@ const row=(cells,tag="td")=>`<tr>${cells.map(c=>Array.isArray(c)?`<${tag} class=
 function render(D){
   const b=D.bridge,chase=b.unsettled+Math.max(b.overcharge,0)+Math.max(b.payout_gap,0);
   $("head").textContent=chase>0?`${rs(chase)} needs chasing`:"Nothing needs chasing";
+  $("headsub").textContent=`Customers paid ${rs(b.collected)}. ${chase>0?`That is ${(chase/Math.max(b.collected,1)*100).toFixed(1)}% of it. Here is what to chase:`:"Everything lines up."}`;
+  const lateM=D.methods.filter(m=>m.late>10).sort((x,y)=>y.late-x.late)[0],overM=D.methods.filter(m=>m.overcharge>0),gap=Math.max(b.payout_gap,0);
+  const cards=[
+    {bad:b.unsettled>0,t:"Paid by customers, never sent",big:rs(b.unsettled),sub:`${D.unsettled.length} orders`,txt:"The customer paid, but the gateway hasn't paid it out.",todo:"Send these order IDs to the gateway.",ok:"Every captured payment was paid out."},
+    D.hasUtr&&{bad:D.payouts.length>0,t:"Payouts short or missing",big:rs(gap),sub:`${D.payouts.length} payouts`,txt:"The gateway says it sent this money, but your bank got less.",todo:"Ask the gateway for proof of payment for each payout.",ok:"Every payout matches your bank statement."},
+    {bad:b.overcharge>0,t:"Fees above what you agreed",big:rs(Math.max(b.overcharge,0)),sub:overM.map(m=>m.method).join(", "),txt:"You were charged more than your contract rate.",todo:"Ask for a refund of the extra fee.",ok:"Fees match the rates you entered."},
+    {bad:!!lateM,t:"Slow payouts",big:lateM?lateM.late+"%":"On time",sub:lateM?`of ${lateM.method.toLowerCase()} payments`:"",txt:"These arrived later than promised. The money isn't lost, only slow.",todo:"Raise it in your next review with the gateway.",ok:"Payouts arrive when promised."},
+    D.unknown.length>0&&{bad:true,t:"Money we can't explain",big:rs(b.unknown),sub:`${D.unknown.length} credits`,txt:"Your bank got money that matches no order.",todo:"Ask your bank who sent it.",ok:""}
+  ].filter(Boolean);
+  $("cards").innerHTML=cards.map(c=>`<div class="card ${c.bad?"":"good"}"><h3>${c.t}</h3><span class="tag">${c.bad?"Needs action":"All good"}</span>${c.bad?`<div class="big">${c.big}</div><p class="soft">${esc(c.sub)}</p><p>${c.txt}</p><p class="do">${c.todo}</p>`:`<p>${c.ok}</p>`}</div>`).join("");
   let left=b.collected;const W=Math.max(b.collected,1);
   const bar=(l,v,s,c="")=>`<div class="step ${c}"><span>${l}</span><div class="track"><i style="left:${Math.max(s,0)/W*100}%;width:${Math.abs(v)/W*100}%"></i></div><b>${rs(v)}</b></div>`;
-  const steps=[["Agreed fee and GST","fee","out"],["Refunds","refunds","out"],["Fee above contract","overcharge","bad"],["Never paid out","unsettled","bad"],["Payouts missing or short","payout_gap","bad"]];
+  const steps=[["Gateway fee and GST (as agreed)","fee","out"],["Refunds you gave","refunds","out"],["Fee above what you agreed","overcharge","bad"],["Paid by customers, never sent","unsettled","bad"],["Payouts short or missing","payout_gap","bad"]];
   let html=bar("Customers paid",b.collected,0);
   for(const [l,k,c] of steps){left-=b[k];html+=bar(l,b[k],Math.min(left,left+b[k]),c)}
-  if(b.unknown){left+=b.unknown;html+=bar("Credits with no matching order",b.unknown,Math.min(left,left-b.unknown),"out")}
-  $("bridge").innerHTML=html+bar("Reached the bank",b.received,0);
+  if(b.unknown){left+=b.unknown;html+=bar("Bank money we can't explain",b.unknown,Math.min(left,left-b.unknown),"out")}
+  $("bridge").innerHTML=html+bar("Reached your bank",b.received,0);
   const tie=b.collected-b.unsettled-b.fee-b.overcharge-b.refunds-b.payout_gap+b.unknown-b.received;
   const dropped=D.skipped.bad+D.skipped.dup;
   $("tie").innerHTML=`<div class="msg ${tie===0&&!dropped?"ok":""}">${tie===0?"Every rupee is accounted for.":`The steps are off by ${rs(tie)}, so check your columns.`} Read ${D.count.toLocaleString("en-IN")} gateway rows.${D.skipped.dup?` Ignored ${D.skipped.dup} repeated transaction IDs.`:""}${D.skipped.bad?` Skipped ${D.skipped.bad} rows with a missing ID, amount, date or fee.`:""}</div>`;
-  $("methods").innerHTML=row(["Method","Collected","Agreed rate","Charged rate","Overcharged","Paid out late"],"th")+D.methods.map(m=>row([esc(m.method),rs(m.collected),(m.bps/100).toFixed(2)+"%",[(m.charged/100).toFixed(2)+"%",m.overcharge>0?"bad":""],[rs(m.overcharge),m.overcharge>0?"bad":""],[m.late==null?"No dates":m.late+"%",m.late>10?"bad":""]])).join("");
+  $("methods").innerHTML=row(["Payment method","Customers paid","Fee you agreed","Fee charged","Charged too much","Paid late"],"th")+D.methods.map(m=>row([esc(m.method),rs(m.collected),(m.bps/100).toFixed(2)+"%",[(m.charged/100).toFixed(2)+"%",m.overcharge>0?"bad":""],[rs(m.overcharge),m.overcharge>0?"bad":""],[m.late==null?"No dates":m.late+"%",m.late>10?"bad":""]])).join("");
   const over=D.methods.filter(m=>m.overcharge>0),slow=D.methods.filter(m=>m.late>10);
   $("insight").textContent=(over.length?over.map(m=>`${m.method} fees went above the agreed rate from ${dshow(m.since)}.`).join(" "):"No fees above the agreed rates.")+" "+(slow.length?slow.map(m=>`${m.late}% of ${m.method.toLowerCase()} payments were paid out late.`).join(" "):"No method is paying out late.");
   $("psec").hidden=!D.hasUtr;
-  $("payouts").innerHTML=D.payouts.length?row(["UTR","Orders and refunds","Due on","Expected","Received","Gap"],"th")+D.payouts.map(p=>row([esc(p.utr),p.orders,p.settled?dshow(p.settled):"No date",rs(p.expected),rs(p.received),[rs(p.expected-p.received),"bad"]])).join(""):'<tr><td>Every payout matches the bank.</td></tr>';
+  $("payouts").innerHTML=D.payouts.length?row(["Payout reference (UTR)","Orders in payout","Due on","Gateway says it sent","Your bank got","Missing"],"th")+D.payouts.map(p=>row([esc(p.utr),p.orders,p.settled?dshow(p.settled):"No date",rs(p.expected),rs(p.received),[rs(p.expected-p.received),"bad"]])).join(""):'<tr><td>Every payout matches your bank statement.</td></tr>';
   $("ages").innerHTML=row(["Age","Amount"],"th")+D.ages.map(([k,v])=>row([k,rs(v)])).join("")+row([`Total, ${D.unsettled.length} payments`,rs(b.unsettled)]);
   const ids=D.unsettled.map(u=>u.id);
   $("mail").value=`Subject: Settlement differences\n\nHi team,\n\nPlease look into these:\n\n`+[
@@ -204,6 +263,7 @@ function render(D){
   ].filter(Boolean).map((t,i)=>`${i+1}. ${t}`).join("\n")+"\n\nThanks";
   $("results").hidden=false;
 }
-$("run").onclick=()=>{try{$("runmsg").innerHTML="";render(analyse())}catch(e){$("results").hidden=true;$("runmsg").innerHTML=`<div class="msg">${esc(e.message)}</div>`}};
+$("run").onclick=e=>{try{$("runmsg").innerHTML="";render(analyse());if(e.isTrusted)$("results").scrollIntoView()}catch(e){$("results").hidden=true;$("runmsg").innerHTML=`<div class="msg">${esc(e.message)}</div>`}};
 $("copy").onclick=async()=>{try{await navigator.clipboard.writeText($("mail").value);$("copy").textContent="Copied"}catch(e){$("mail").select();$("copy").textContent="Press Ctrl+C to copy"}};
+$("sample").click();
 </script></body></html>

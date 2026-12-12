@@ -4,7 +4,7 @@ Upload a payment gateway report and a bank statement. The tool shows where money
 
 ![Dashboard](docs/preview.png)
 
-**Try it:** open `docs/index.html`, or use the live page on GitHub Pages. Click "Try with sample data" to see it work first.
+**Try it:** open `docs/index.html`. It opens with an example already filled in, so you can see what the tool does before adding your own files.
 
 Your files are read in your browser and never uploaded anywhere.
 
