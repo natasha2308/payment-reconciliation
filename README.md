@@ -4,7 +4,7 @@ Upload a payment gateway report and a bank statement. The tool shows where money
 
 ![Dashboard](docs/preview.png)
 
-**Try it:** open `docs/index.html`. It opens with an example already filled in, so you can see what the tool does before adding your own files.
+**Try it:** open `docs/index.html`. It opens with an example already filled in. The top of the page is a pipe diagram that shows where money leaks between the payment gateway and the bank.
 
 Your files are read in your browser and never uploaded anywhere.
 
