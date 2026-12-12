@@ -61,13 +61,32 @@ textarea{width:100%;min-height:230px;margin:10px 0}
 @media(max-width:760px){#pipe,.legend{display:none}}
 .cl{transform-box:fill-box;transform-origin:center;animation:breathe 3.4s ease-in-out infinite}
 @keyframes breathe{50%{transform:scale(1.045)}}
-.card{animation:rise .6s cubic-bezier(.2,.8,.2,1) both}
+.card{animation:rise .6s cubic-bezier(.2,.8,.2,1) backwards;transition:transform .2s,box-shadow .2s}.card:hover{transform:translateY(-4px);box-shadow:0 10px 24px rgba(0,0,0,.35)}
 .card:nth-child(2){animation-delay:.12s}.card:nth-child(3){animation-delay:.24s}.card:nth-child(4){animation-delay:.36s}.card:nth-child(5){animation-delay:.48s}
 @keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
 .lscroll tbody tr{transition:background-color .15s}
 .panel{animation:rise .35s ease-out both}
 button,.btn{transition:background-color .15s,transform .1s}button:active,.btn:active{transform:translateY(1px)}
 @media(prefers-reduced-motion:reduce){.flow,.dp,.lk,.cl,.card,.panel{animation:none}.dp{opacity:1}}
+
+.rv{opacity:0;transform:translateY(26px);transition:opacity .7s ease-out,transform .7s cubic-bezier(.2,.8,.2,1)}
+.rv.in{opacity:1;transform:none}
+section::before{transition:width .5s .3s,height .5s .3s}
+.rv:not(.in)::before{width:0;height:0}
+.rv.in table:not(#list) tbody tr{animation:rise .5s cubic-bezier(.2,.8,.2,1) backwards}
+.rv.in tbody tr:nth-child(2){animation-delay:.08s}.rv.in tbody tr:nth-child(3){animation-delay:.16s}.rv.in tbody tr:nth-child(4){animation-delay:.24s}.rv.in tbody tr:nth-child(5){animation-delay:.32s}.rv.in tbody tr:nth-child(n+6){animation-delay:.4s}
+.rv.in td.bad{animation:flash 1.6s .6s ease-out 2}
+@keyframes flash{0%,100%{background-color:rgba(255,61,127,.12)}40%{background-color:rgba(255,61,127,.42)}}
+.hero h2 .w{display:inline-block;animation:rise .7s cubic-bezier(.2,.8,.2,1) backwards}
+.hero>.row .btn{position:relative;animation:glow 2.6s 2s ease-in-out infinite}
+@keyframes glow{0%,100%{box-shadow:0 0 0 0 rgba(255,176,0,0)}50%{box-shadow:0 0 0 7px rgba(255,176,0,.22)}}
+#pipe .tank{animation:rise .7s .9s cubic-bezier(.2,.8,.2,1) backwards}
+#detail>*{animation:rise .3s ease-out backwards}#detail>*:nth-child(2){animation-delay:.05s}#detail>*:nth-child(3){animation-delay:.1s}#detail>*:nth-child(n+4){animation-delay:.15s}
+.lscroll tbody tr[aria-selected=true]{transition:background-color .25s}
+.pop{animation:pop .45s cubic-bezier(.3,1.6,.5,1)}
+@keyframes pop{0%{transform:scale(.9)}100%{transform:none}}
+details[open]>*:not(summary){animation:rise .4s ease-out backwards}
+@media(prefers-reduced-motion:reduce){.rv{opacity:1;transform:none;transition:none}.rv:not(.in)::before{width:14px;height:14px}.hero h2 .w,.hero>.row .btn,#detail>*,.rv.in td.bad,.rv.in tbody tr,.pop,details[open]>*{animation:none}}
 /* problem cards */
 .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin:14px 0 18px}
 .card{border:1px solid var(--line);border-left:5px solid var(--leak);padding:12px 14px;background:rgba(255,255,255,.04)}
@@ -409,4 +428,15 @@ $("dl").onclick=()=>{const q=v=>`"${String(v).replace(/^[=+\-@]/,"'$&").replace(
 $("run").onclick=e=>{try{$("runmsg").innerHTML="";const D=analyse();render(D);setupItems(D);if(e.isTrusted)$("results").scrollIntoView()}catch(e){$("results").hidden=true;$("runmsg").innerHTML=`<div class="msg">${esc(e.message)}</div>`}};
 $("copy").onclick=async()=>{try{await navigator.clipboard.writeText($("mail").value);$("copy").textContent="Copied"}catch(e){$("mail").select();$("copy").textContent="Press Ctrl+C to copy"}};
 $("sample").click();
+
+(function(){
+ if(RM)return;
+ var h=document.querySelector('.hero h2');if(h){h.innerHTML=h.textContent.split(' ').map(function(w,i){return '<span class="w" style="animation-delay:'+(i*.07)+'s">'+w+'</span>'}).join(' ')}
+ var secs=[].slice.call(document.querySelectorAll('main section:not(.hero), main details.box'));
+ if(!('IntersectionObserver' in window))return;
+ var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target)}})},{threshold:.08});
+ secs.forEach(function(x){x.classList.add('rv');io.observe(x)});
+ var mk=document.getElementById('detail');
+ mk.addEventListener('click',function(e){if(e.target.id==='mark'){setTimeout(function(){var b=document.getElementById('mark');if(b){b.classList.remove('pop');void b.offsetWidth;b.classList.add('pop')}},0)}});
+})();
 </script></body></html>
