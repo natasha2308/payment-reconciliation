@@ -329,6 +329,8 @@ table:not(#list) tbody tr:hover,.lscroll tbody tr:hover{background:rgba(250,214,
   <details class="kh-be"><summary>Save to your own backend instead</summary>
     <p class="soft">By default accounts are saved in this browser only. To keep them on a server, run the backend from the <b>server</b> folder (<code>uvicorn server.app:app</code>) and paste its address here.</p>
     <div class="tools"><input id="kh-url" type="url" placeholder="http://localhost:8000" aria-label="Backend address"><input id="kh-key" type="password" placeholder="API key (if you set one)" aria-label="API key"><button type="button" id="kh-connect">Connect</button><button type="button" class="alt" id="kh-disconnect" hidden>Use this browser again</button></div>
+    <div id="kh-auth" hidden><p class="soft">This backend asks every shop to sign in, so you only ever see your own customers.</p>
+      <div class="tools"><input id="kh-email" type="email" autocomplete="username" placeholder="Email" aria-label="Email"><input id="kh-pw" type="password" autocomplete="current-password" placeholder="Password, 8 or more characters" aria-label="Password"><button type="button" id="kh-signin">Sign in</button><button type="button" class="alt" id="kh-signup">Create account</button></div></div>
     <div id="kh-bemsg"></div>
   </details>
 </section>
@@ -338,6 +340,11 @@ table:not(#list) tbody tr:hover,.lscroll tbody tr:hover{background:rgba(250,214,
   <div class="lscroll"><table id="kh-list"></table></div>
   <details class="box kh-add"><summary>Add a customer</summary>
     <form id="f-cust" autocomplete="off"><div class="grid"><div><label for="c-name">Name</label><input id="c-name" maxlength="80" required></div><div><label for="c-phone">Phone (optional)</label><input id="c-phone" inputmode="tel" maxlength="20"></div><div><label for="c-limit">Credit limit in rupees (optional)</label><input id="c-limit" inputmode="decimal" placeholder="5000"></div></div><div class="row"><button type="submit">Add customer</button></div><div id="c-msg" aria-live="polite"></div></form>
+  </details>
+  <details class="box kh-add"><summary>Import customers from a CSV</summary>
+    <p class="soft">Already keep a list in a notebook or Excel? Save it as CSV and load it here. Columns it understands: <b>name</b> (needed), <b>phone</b>, <b>credit limit</b>, <b>amount owed</b> and <b>owed since</b> (a date). Money already owed is added as an "Opening balance" purchase. Customers who are already in the list are skipped.</p>
+    <div class="row"><input id="imp-file" type="file" accept=".csv,text/csv" aria-label="Customer CSV file"><button type="button" class="alt" id="imp-tpl">Download a template</button></div>
+    <div id="imp-msg" aria-live="polite"></div>
   </details>
 </div><aside class="panel" id="kh-detail" aria-live="polite"></aside></div></section>
 <section><h2>Who to ask first</h2><p class="soft">The longer a bill sits, the harder it is to collect. Start at the top.</p>
@@ -349,6 +356,7 @@ table:not(#list) tbody tr:hover,.lscroll tbody tr:hover{background:rgba(250,214,
 <dt>Balance</dt><dd>All purchases minus all payments. It is worked out every time, never typed in, so it cannot drift.</dd>
 <dt>Waiting</dt><dd>How many days the oldest unpaid purchase has been waiting.</dd>
 <dt>Credit limit</dt><dd>The most you are happy to let this customer owe. You get a warning when a purchase goes over it. It does not stop the sale.</dd>
+<dt>Undo</dt><dd>Typed a purchase or payment wrongly? Press Undo next to it. The entry is not deleted. It stays in the history under Corrections, and the balance is worked out as if it had never been entered. An undo cannot be undone, so just add the entry again if you need it back.</dd>
 <dt>Checked against the gateway</dt><dd>A payment recorded as "UPI via gateway" or "Card via gateway" should also appear in your gateway report, with the same amount, within two days. If it does not, the money may never have arrived, so ask the customer for the UTR before clearing their account. Payments recorded as cash, direct to your bank, or bank transfer are not checked.</dd>
 <dt>Ahead</dt><dd>The customer paid more than they owed. The extra is shown as an advance.</dd></dl></details>
 </div>
@@ -679,7 +687,9 @@ const fmtDate=s=>{const p=s.split("-");return +p[2]+" "+MON[+p[1]-1]};
 const R=n=>rs(n).replace(/\.00$/,"");
 
 // ---- the ledger: same rules as ledger.py
+function effective(es){const u=new Set();es.forEach(e=>{if(e.type==="reversal")u.add(e.reverses)});return es.filter(e=>(e.type==="purchase"||e.type==="payment")&&!u.has(e.id))}
 function allocate(entries,today,limit){
+  entries=effective(entries);
   const o=entries.slice().sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:a.id-b.id);
   let pool=0,bought=0;
   o.forEach(e=>{if(e.type==="payment")pool+=e.amount;else bought+=e.amount});
@@ -696,7 +706,7 @@ const famMode=m=>{m=(m||"").toLowerCase();return m.includes("gateway")?(m.includ
 const famMeth=m=>{m=(m||"").toLowerCase();return m.includes("upi")?"upi":/card|credit|debit/.test(m)?"card":null};
 function crossCheck(entries,gw,win){
   win=win==null?2:win;const out={};if(!gw||!gw.length)return out;
-  const online=entries.filter(e=>e.type==="payment"&&famMode(e.mode)).sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:a.id-b.id);
+  const online=effective(entries).filter(e=>e.type==="payment"&&famMode(e.mode)).sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:a.id-b.id);
   let lo=gw[0].date,hi=gw[0].date;gw.forEach(g=>{if(g.date<lo)lo=g.date;if(g.date>hi)hi=g.date});
   const pool={};gw.slice().sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:String(a.id)<String(b.id)?-1:String(a.id)>String(b.id)?1:0).forEach(g=>{const f=famMeth(g.method);if(f)(pool[f+"|"+g.amount]=pool[f+"|"+g.amount]||[]).push(g)});
   const used=new Set();
@@ -706,37 +716,59 @@ function crossCheck(entries,gw,win){
 }
 
 // ---- storage: this browser, or the FastAPI backend
-const KS={base:"",key:"",mem:null,ex:false,
+const KS={base:"",key:"",token:"",login:false,email:"",mem:null,ex:false,
   init(){let q=null;try{q=new URLSearchParams(location.search).get("api")}catch(e){}
-    try{const s=JSON.parse(localStorage.getItem("kh-api")||"{}");this.base=(q||s.base||"").replace(/\/+$/,"");this.key=s.key||"";if(q)localStorage.setItem("kh-api",JSON.stringify({base:this.base,key:this.key}))}catch(e){this.base=(q||"").replace(/\/+$/,"")}},
+    try{const s=JSON.parse(localStorage.getItem("kh-api")||"{}");this.base=(q||s.base||"").replace(/\/+$/,"");this.key=s.key||"";this.token=s.token||"";this.login=!!s.login;this.email=s.email||"";if(q)this.persist()}catch(e){this.base=(q||"").replace(/\/+$/,"")}},
+  persist(){try{localStorage.setItem("kh-api",JSON.stringify({base:this.base,key:this.key,token:this.token,login:this.login,email:this.email}))}catch(e){}},
   get api(){return !!this.base},
   async call(method,path,body){
-    let r;try{r=await fetch(this.base+path,{method,headers:Object.assign({"Content-Type":"application/json"},this.key?{"X-API-Key":this.key}:{}),body:body?JSON.stringify(body):undefined})}catch(e){throw new Error("Could not reach the backend at "+this.base)}
-    if(!r.ok){let m="The backend answered "+r.status;try{const j=await r.json();if(j.detail)m=typeof j.detail==="string"?j.detail:j.detail.map(x=>x.msg).join(", ")}catch(e){}throw new Error(m)}
+    let r;try{r=await fetch(this.base+path,{method,headers:Object.assign({"Content-Type":"application/json"},this.key?{"X-API-Key":this.key}:{},this.token?{"Authorization":"Bearer "+this.token}:{}),body:body?JSON.stringify(body):undefined})}catch(e){throw new Error("Could not reach the backend at "+this.base)}
+    if(!r.ok){if(r.status===401&&this.login&&this.token){this.token="";this.persist();throw new Error("Your sign-in ended. Open \"Save to your own backend\" and sign in again.")}let m="The backend answered "+r.status;try{const j=await r.json();if(j.detail)m=typeof j.detail==="string"?j.detail:j.detail.map(x=>x.msg).join(", ")}catch(e){}throw new Error(m)}
     return r.json()},
   readLocal(){try{const d=JSON.parse(localStorage.getItem("kh-data"));if(d&&d.customers&&d.entries&&(d.v===2||!d.example))return d}catch(e){}return null},
   save(){try{localStorage.setItem("kh-data",JSON.stringify(this.mem))}catch(e){}},
-  seedLocal(){const t=todayISO();const d={customers:KSEED.customers.map(c=>({...c})),entries:KSEED.entries.map(e=>({id:e.id,customer_id:e.customer_id,type:e.type,date:e.date||addDays(t,-e.days_ago),amount:e.amount,note:e.note,mode:e.mode})),runs:[],seq:{c:KSEED.customers.length+1,e:KSEED.entries.length+1,r:1},example:true,v:2};return d},
+  seedLocal(){const t=todayISO();const d={customers:KSEED.customers.map(c=>({...c})),entries:KSEED.entries.map(e=>({id:e.id,customer_id:e.customer_id,type:e.type,date:e.date||addDays(t,-e.days_ago),amount:e.amount,note:e.note,mode:e.mode,reverses:e.reverses||null})),runs:[],seq:{c:KSEED.customers.length+1,e:KSEED.entries.length+1,r:1},example:true,v:2};return d},
   async load(){
     if(this.api){const d=await this.call("GET","/api/all");d.example=this.ex;return d}
     if(!this.mem){this.mem=this.readLocal();if(!this.mem){let cleared=false;try{cleared=localStorage.getItem("kh-cleared")==="1"}catch(e){}this.mem=cleared?{customers:[],entries:[],runs:[],seq:{c:1,e:1,r:1},example:false}:this.seedLocal();this.save()}}
     return this.mem},
   async addCustomer(c){if(this.api)return this.call("POST","/api/customers",c);const d=this.mem;const row={id:d.seq.c++,name:c.name,phone:c.phone,limit:c.limit};d.customers.push(row);this.save();return row},
   async addEntry(e){if(this.api)return this.call("POST","/api/entries",e);const d=this.mem;if(!d.customers.some(c=>c.id===e.customer_id))throw new Error("No such customer");const row=Object.assign({id:d.seq.e++},e);d.entries.push(row);this.save();return row},
-  async delEntry(id){if(this.api)return this.call("DELETE","/api/entries/"+id);const d=this.mem;d.entries=d.entries.filter(e=>e.id!==id);this.save()},
+  async reverseEntry(id,reason){if(this.api)return this.call("POST","/api/entries/"+id+"/reverse",{reason});const d=this.mem,e=d.entries.find(x=>x.id===id);
+    if(!e)throw new Error("No such entry");if(e.type==="reversal")throw new Error("A correction cannot be reversed. Add the entry again instead.");
+    if(d.entries.some(x=>x.type==="reversal"&&x.reverses===id))throw new Error("This entry was already reversed");
+    d.entries.push({id:d.seq.e++,customer_id:e.customer_id,type:"reversal",date:todayISO(),amount:e.amount,note:reason||"",mode:"",reverses:id});this.save()},
+  async importCustomers(rows){if(this.api)return this.call("POST","/api/import",{customers:rows});const d=this.mem,t=todayISO();
+    rows.forEach(r=>{const id=d.seq.c++;d.customers.push({id,name:r.name,phone:r.phone,limit:r.limit});if(r.opening>0)d.entries.push({id:d.seq.e++,customer_id:id,type:"purchase",date:r.opening_date||t,amount:r.opening,note:"Opening balance",mode:"",reverses:null})});this.save();return{added:rows.length}},
   async delCustomer(id){if(this.api)return this.call("DELETE","/api/customers/"+id);const d=this.mem;d.customers=d.customers.filter(c=>c.id!==id);d.entries=d.entries.filter(e=>e.customer_id!==id);this.save()},
   async addRun(label,summary){if(this.api)return this.call("POST","/api/runs",{label,summary});const d=this.mem;d.runs.unshift({id:d.seq.r++,created_at:new Date().toISOString(),label,summary});d.runs=d.runs.slice(0,20);this.save()},
   async seed(){if(this.api){this.ex=true;return this.call("POST","/api/seed")}try{localStorage.removeItem("kh-cleared")}catch(e){}this.mem=this.seedLocal();this.save()},
   async wipe(){if(this.api){this.ex=false;return this.call("DELETE","/api/all")}try{localStorage.setItem("kh-cleared","1")}catch(e){}this.mem={customers:[],entries:[],runs:[],seq:{c:1,e:1,r:1},example:false};this.save()}
 };
 
-window.KHATA={allocate:allocate,ageing:ageing,crossCheck:crossCheck};
+window.KHATA={allocate:allocate,ageing:ageing,crossCheck:crossCheck,effective:effective};
 // ---- state and helpers
 let KH={customers:[],entries:[],runs:[]},SEL=null,NOTE=null,ACC={},FOCUS=null,XC={};
-const ent=id=>KH.entries.filter(e=>e.customer_id===id);
+const ent=id=>effective(KH.entries.filter(e=>e.customer_id===id));
+const corr=id=>KH.entries.filter(e=>e.customer_id===id&&e.type==="reversal");
 function parseRupees(v){const s=String(v).replace(/[₹,\s]/g,"");if(!/^\d+(\.\d{1,2})?$/.test(s))return null;const p=Math.round(parseFloat(s)*100);return p>0&&p<=1e10?p:null}
 function compute(){const t=todayISO();ACC={};KH.customers.forEach(c=>{ACC[c.id]=allocate(ent(c.id),t,c.limit)});XC=window.GW&&GW.length?crossCheck(KH.entries,GW):{}}
 window.onGateway=()=>{if(KH&&KH.customers)renderK()};
+async function connectBackend(){
+  const u=$("kh-url").value.trim().replace(/\/+$/,"");
+  if(!/^https?:\/\//.test(u)){$("kh-bemsg").innerHTML='<div class="kmsg err">Start the address with http:// or https://</div>';return}
+  if(u!==KS.base){KS.token=""}
+  KS.base=u;KS.key=$("kh-key").value;
+  try{
+    let cfg={login_required:false};try{cfg=await KS.call("GET","/api/config")}catch(e){if(!/answered 404/.test(e.message))throw e}
+    KS.login=!!cfg.login_required;
+    if(KS.login&&!KS.token){KS.persist();$("kh-auth").hidden=false;$("kh-signup").hidden=cfg.signup===false;$("kh-bemsg").innerHTML='<div class="kmsg">Sign in to continue.</div>';return}
+    await KS.call("GET","/api/health");
+    KS.persist();$("kh-auth").hidden=true;$("kh-bemsg").innerHTML=`<div class="kmsg">Connected${KS.email?" as "+esc(KS.email):""}.</div>`;SEL=null;act(async()=>{},()=>null)
+  }catch(err){
+    if(KS.login&&/sign in/i.test(err.message)){KS.token="";KS.persist();$("kh-auth").hidden=false;$("kh-bemsg").innerHTML=`<div class="kmsg err">${esc(err.message)}</div>`}
+    else{KS.base="";KS.login=false;KS.persist();$("kh-bemsg").innerHTML=`<div class="kmsg err">${esc(err.message)}</div>`}}
+}
 async function act(fn,note){try{await fn();KH=await KS.load();NOTE=note?note():null}catch(e){NOTE={err:true,text:e.message}}renderK()}
 const clip=async t=>{try{await navigator.clipboard.writeText(t);return true}catch(e){try{const a=document.createElement("textarea");a.value=t;a.style.position="fixed";a.style.opacity="0";document.body.appendChild(a);a.select();const ok=document.execCommand("copy");a.remove();return ok}catch(e2){return false}}};
 
@@ -787,10 +819,11 @@ function drawDetail(){
    <form id="f-pay" autocomplete="off"><b>Payment received</b><label for="p-amt">Amount (₹)</label><input id="p-amt" inputmode="decimal" placeholder="${a.balance>0?(a.balance/100):"500"}" required>${a.balance>0?'<button type="button" class="full" id="p-full">Full balance</button>':""}<label for="p-mode">How</label><select id="p-mode"><option>Cash</option><option>UPI direct to bank</option><option>UPI via gateway</option><option>Card via gateway</option><option>Bank transfer</option></select><label for="p-date">Date</label><input id="p-date" type="date" value="${todayISO()}" max="${todayISO()}" required><div class="row"><button type="submit">Record payment</button></div></form>
   </div>
   <h4>Purchases</h4>
-  <div class="scroll"><table><thead><tr><th>Date</th><th>What</th><th>Amount</th><th>Still owed</th><th class="noprint"></th></tr></thead><tbody>${a.purchases.slice().reverse().map(p=>`<tr><td>${fmtDate(p.date)}</td><td>${esc(p.note||"-")}</td><td>${rs(p.amount)}</td><td class="${p.remaining>0?"bad":""}">${p.remaining>0?rs(p.remaining)+(p.paid>0?" (part paid)":""):"✓ paid"}</td><td class="noprint"><button class="xb" data-del="${p.id}" aria-label="Remove this purchase" title="Remove this purchase">×</button></td></tr>`).join("")||'<tr><td colspan="5" class="soft">No purchases yet.</td></tr>'}</tbody></table></div>
+  <div class="scroll"><table><thead><tr><th>Date</th><th>What</th><th>Amount</th><th>Still owed</th><th class="noprint"></th></tr></thead><tbody>${a.purchases.slice().reverse().map(p=>`<tr><td>${fmtDate(p.date)}</td><td>${esc(p.note||"-")}</td><td>${rs(p.amount)}</td><td class="${p.remaining>0?"bad":""}">${p.remaining>0?rs(p.remaining)+(p.paid>0?" (part paid)":""):"✓ paid"}</td><td class="noprint"><button class="xb" style="font-size:13px;text-decoration:underline" data-rev="${p.id}" aria-label="Undo this purchase" title="Undo this purchase. It stays in the history.">Undo</button></td></tr>`).join("")||'<tr><td colspan="5" class="soft">No purchases yet.</td></tr>'}</tbody></table></div>
   <h4>Payments received</h4>
-  <div class="scroll"><table><thead><tr><th>Date</th><th>How</th><th>Amount</th><th>Gateway</th><th class="noprint"></th></tr></thead><tbody>${pays.map(p=>`<tr><td>${fmtDate(p.date)}</td><td>${esc(p.mode||"-")}</td><td>${rs(p.amount)}</td><td class="${XC[p.id]==="missing"?"bad":""}">${XC[p.id]==="found"?"✓ found":XC[p.id]==="missing"?"Not found":XC[p.id]==="outside"?"Not checked":"-"}</td><td class="noprint"><button class="xb" data-del="${p.id}" aria-label="Remove this payment" title="Remove this payment">×</button></td></tr>`).join("")||'<tr><td colspan="5" class="soft">No payments yet.</td></tr>'}</tbody></table></div>
-  <div class="kact noprint"><button type="button" class="alt" id="k-rem">Copy reminder message</button><button type="button" class="alt" id="k-stm">Copy statement</button><button type="button" class="alt" id="k-prt">Print statement</button><button type="button" class="alt" id="k-del">Remove customer</button></div>`;
+  <div class="scroll"><table><thead><tr><th>Date</th><th>How</th><th>Amount</th><th>Gateway</th><th class="noprint"></th></tr></thead><tbody>${pays.map(p=>`<tr><td>${fmtDate(p.date)}</td><td>${esc(p.mode||"-")}</td><td>${rs(p.amount)}</td><td class="${XC[p.id]==="missing"?"bad":""}">${XC[p.id]==="found"?"✓ found":XC[p.id]==="missing"?"Not found":XC[p.id]==="outside"?"Not checked":"-"}</td><td class="noprint"><button class="xb" style="font-size:13px;text-decoration:underline" data-rev="${p.id}" aria-label="Undo this payment" title="Undo this payment. It stays in the history.">Undo</button></td></tr>`).join("")||'<tr><td colspan="5" class="soft">No payments yet.</td></tr>'}</tbody></table></div>
+  ${(()=>{const cs=corr(c.id);if(!cs.length)return "";return `<details class="box noprint"><summary>Corrections (${cs.length})</summary><ul class="soft" style="margin:8px 0 0;padding-left:18px">`+cs.map(r=>{const o=KH.entries.find(x=>x.id===r.reverses);return `<li>${o?`${fmtDate(o.date)} ${o.type} of ${R(o.amount)}${o.note?" ("+esc(o.note)+")":""}`:"An entry"} was undone on ${fmtDate(r.date)}${r.note?": "+esc(r.note):""}.</li>`}).join("")+"</ul></details>"})()}
+  <div class="kact noprint"><button type="button" class="alt" id="k-wa">Send reminder on WhatsApp</button><button type="button" class="alt" id="k-rem">Copy reminder message</button><button type="button" class="alt" id="k-stm">Copy statement</button><button type="button" class="alt" id="k-prt">Print statement</button><button type="button" class="alt" id="k-del">Remove customer</button></div>`;
   box.querySelectorAll(".meter i").forEach(i=>{const w=i.style.width;i.style.width="0";requestAnimationFrame(()=>requestAnimationFrame(()=>{i.style.width=w}))});
   if(FOCUS){const f=$(FOCUS);FOCUS=null;if(f)f.focus()}
 }
@@ -801,7 +834,7 @@ function drawFirst(S){
   $("kh-age").innerHTML=`<thead><tr><th>Owed for</th><th>Amount</th></tr></thead><tbody><tr><td>Up to 7 days</td><td>${rs(g.a)}</td></tr><tr><td>8 to 30 days</td><td>${rs(g.b)}</td></tr><tr><td>Over 30 days</td><td class="${g.c>0?"bad":""}">${rs(g.c)}</td></tr><tr><td><b>Total</b></td><td><b>${rs(g.a+g.b+g.c)}</b></td></tr></tbody>`;
 }
 function drawX(){
-  const gw=window.GW||[],online=KH.entries.filter(e=>e.type==="payment"&&famMode(e.mode)),nm={};KH.customers.forEach(c=>{nm[c.id]=c.name});
+  const gw=window.GW||[],online=effective(KH.entries).filter(e=>e.type==="payment"&&famMode(e.mode)),nm={};KH.customers.forEach(c=>{nm[c.id]=c.name});
   if(!gw.length){$("kh-xnote").textContent="Load a gateway report in Daily customers, and the online payments recorded here are checked against it.";$("kh-xsum").innerHTML="";$("kh-xt").innerHTML="";return}
   let lo=gw[0].date,hi=gw[0].date;gw.forEach(g=>{if(g.date<lo)lo=g.date;if(g.date>hi)hi=g.date});
   $("kh-xnote").textContent=`Checked against ${$("demo").hidden?"your gateway report":"the example gateway report"}, which covers ${fmtDate(lo)} to ${fmtDate(hi)}. Only payments recorded as "UPI via gateway" or "Card via gateway" are checked.`;
@@ -826,6 +859,26 @@ function renderK(){compute();const S=summary();drawCards(S);drawList(S);drawDeta
 
 // ---- messages people can send
 function reminder(c,a){const p=a.purchases.filter(x=>x.remaining>0)[0];return `Hi ${c.name}, a reminder from the shop: you have ${R(a.balance)} pending on your khata.${p?` The oldest bill is from ${fmtDate(p.date)} (${a.oldest} days ago).`:""} You can pay by UPI or cash. Thank you!`}
+function waLink(c,a){let p=(c.phone||"").replace(/\D/g,"");if(p.length===11&&p[0]==="0")p=p.slice(1);if(p.length===10)p="91"+p;if(p.length<11||p.length>15)return null;return "https://wa.me/"+p+"?text="+encodeURIComponent(reminder(c,a))}
+window.KHATA.waLink=waLink;
+const digits=v=>String(v||"").replace(/\D/g,"");
+function impDate(v){v=String(v||"").trim();let m;if(!v)return"";if(/^\d{4}-\d{2}-\d{2}$/.test(v)&&!isNaN(Date.parse(v)))return v;if(m=v.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/)){const x=m[3]+"-"+pad(+m[2])+"-"+pad(+m[1]);if(!isNaN(Date.parse(x))&&+m[2]<=12)return x}return null}
+function planImport(text,existing){
+  const P=parseCSV(text),h=P.headers.map(x=>x.toLowerCase()),find=re=>h.findIndex(x=>re.test(x));
+  const ix={name:find(/name|customer/),phone:find(/phone|mobile|contact|number/),limit:find(/limit|credit/),open:find(/owed|owe|balance|due|pending|outstanding|opening/),since:find(/since|date/)};
+  if(ix.name<0)return{error:"Could not find a Name column. The columns in this file are: "+(P.headers.join(", ")||"none")+"."};
+  const seen=new Set(existing.map(c=>c.name.trim().toLowerCase()+"|"+digits(c.phone))),add=[],skip=[];
+  if(P.rows.length>2000)return{error:"That file has "+P.rows.length+" rows. Load up to 2000 at a time."};
+  P.rows.forEach((r,n)=>{const row=n+2+(P.headers.length?0:0),g=i=>i<0?"":String(r[i]||"").trim(),name=g(ix.name).slice(0,80),phone=g(ix.phone).slice(0,20);
+    if(!name){skip.push(`Row ${row}: no name`);return}
+    let limit=0,open=0,since="";
+    if(g(ix.limit)){limit=parseRupees(g(ix.limit));if(limit===null){skip.push(`Row ${row} (${name}): the credit limit "${g(ix.limit)}" is not a number`);return}}
+    if(g(ix.open)){const o=parseRupees(g(ix.open));if(o===null){skip.push(`Row ${row} (${name}): the amount owed "${g(ix.open)}" is not a number`);return}open=o}
+    if(g(ix.since)){since=impDate(g(ix.since));if(since===null||since>todayISO()){skip.push(`Row ${row} (${name}): "${g(ix.since)}" is not a past date like 2026-11-20 or 20/11/2026`);return}}
+    const key=name.toLowerCase()+"|"+digits(phone);if(seen.has(key)){skip.push(`Row ${row} (${name}): already in your list`);return}
+    seen.add(key);add.push({name,phone,limit,opening:open,opening_date:since||null})});
+  return{add,skip}}
+window.KHATA.planImport=planImport;
 function statement(c,a){const L=[`Statement for ${c.name}, ${fmtDate(todayISO())}`,""];a.purchases.forEach(p=>L.push(`${fmtDate(p.date)}  ${p.note||"Purchase"}  ${R(p.amount)}  ${p.remaining>0?"owed "+R(p.remaining):"paid"}`));L.push("",`Bought: ${R(a.bought)}`,`Paid: ${R(a.paid)}`,a.advance>0?`Ahead by: ${R(a.advance)}`:`Balance: ${R(a.balance)}`);return L.join("\n")}
 function gwNote(c){const last=ent(c.id).filter(e=>e.type==="payment").sort((a,b)=>b.id-a.id)[0];if(!last||!famMode(last.mode)||!window.GW||!GW.length)return "";const s=crossCheck(KH.entries,GW)[last.id];return s==="found"?" It is in the gateway report.":s==="missing"?" It is NOT in the gateway report. Ask the customer for the UTR.":s==="outside"?" It is dated outside the gateway report, so it could not be checked.":""}
 function payNote(before,after,amt){const nc=after.purchases.filter(p=>p.remaining===0).length-before.purchases.filter(p=>p.remaining===0).length;let s=R(amt)+" received. ";if(nc>0)s+=`Cleared ${nc} oldest purchase${nc>1?"s":""}. `;const part=after.purchases.find(p=>p.remaining>0&&p.paid>0);if(part)s+=`${R(part.remaining)} still left on the ${fmtDate(part.date)} purchase. `;s+=after.advance>0?`They are ${R(after.advance)} ahead.`:after.balance===0?"The account is clear.":`${R(after.balance)} still owed.`;return s}
@@ -850,21 +903,36 @@ document.addEventListener("submit",e=>{
 document.addEventListener("click",e=>{
   const t=e.target;
   const row=t.closest("#kh-list tbody tr[data-id],#kh-first tbody tr[data-id],#kh-xt tbody tr[data-id]");if(row){SEL=+row.dataset.id;NOTE=null;if(row.closest("#kh-first")||row.closest("#kh-xt")){$("kh-f").value="";$("kh-q").value="";}renderK();if(row.closest("#kh-first")||row.closest("#kh-xt"))$("kh-detail").scrollIntoView({behavior:"smooth",block:"nearest"});return}
-  const del=t.closest("[data-del]");if(del){const id=+del.dataset.del;if(confirm("Remove this entry? The balance will be worked out again without it."))act(()=>KS.delEntry(id),()=>({text:"Entry removed."}));return}
+  const rev=t.closest("[data-rev]");if(rev){const id=+rev.dataset.rev;const why=prompt("Undo this entry? It stays in the history, but the balance is worked out without it. Add a short reason (optional):","Entered by mistake");if(why!==null)act(()=>KS.reverseEntry(id,why.trim()),()=>({text:"Entry undone. You can see it under Corrections."}));return}
   const c=KH.customers.find(x=>x.id===SEL);
   if(t.id==="p-full"&&c){$("p-amt").value=(ACC[c.id].balance/100).toFixed(2).replace(/\.00$/,"");return}
+  if(t.id==="k-wa"&&c){const a=ACC[c.id],u=waLink(c,a);
+    if(a.balance<=0)NOTE={text:c.name+" owes nothing right now, so there is nothing to remind them about."};
+    else if(!u)NOTE={err:true,text:"There is no usable phone number for "+c.name+". Remove and add them again with a 10 digit mobile number, or copy the message instead."};
+    else{window.open(u,"_blank","noopener");NOTE={text:"WhatsApp opened with the message ready. Press send there."}}
+    renderK();return}
   if(t.id==="k-rem"&&c)clip(reminder(c,ACC[c.id])).then(ok=>{NOTE={err:!ok,text:ok?"Reminder copied. Paste it into WhatsApp or a text.":"Could not copy. Select the text yourself."};renderK()});
   if(t.id==="k-stm"&&c)clip(statement(c,ACC[c.id])).then(ok=>{NOTE={err:!ok,text:ok?"Statement copied.":"Could not copy."};renderK()});
   if(t.id==="k-prt")window.print();
   if(t.id==="k-del"&&c&&confirm("Remove "+c.name+" and all their entries? This cannot be undone.")){SEL=null;act(()=>KS.delCustomer(c.id),()=>({text:"Customer removed."}))}
+  if(t.id==="imp-tpl"){try{const b=new Blob(["name,phone,credit limit,amount owed,owed since\nSharma ji,9830012345,5000,1250,2026-11-20\nMrs Banerjee,9830023456,3000,,\n"],{type:"text/csv"});const a=document.createElement("a");a.href=URL.createObjectURL(b);a.download="customers-template.csv";document.body.appendChild(a);a.click();a.remove()}catch(e){}return}
   if(t.id==="kh-example")act(()=>KS.seed(),()=>({text:"Example accounts loaded."}));
   if(t.id==="kh-clear"&&confirm("Clear every customer and entry"+(KS.api?" on the backend":" in this browser")+"? This cannot be undone.")){SEL=null;act(()=>KS.wipe(),()=>null)}
-  if(t.id==="kh-connect"){const u=$("kh-url").value.trim().replace(/\/+$/,"");if(!/^https?:\/\//.test(u)){$("kh-bemsg").innerHTML='<div class="kmsg err">Start the address with http:// or https://</div>';return}
-    KS.base=u;KS.key=$("kh-key").value;try{localStorage.setItem("kh-api",JSON.stringify({base:KS.base,key:KS.key}))}catch(e){}
-    KS.call("GET","/api/health").then(()=>{$("kh-bemsg").innerHTML='<div class="kmsg">Connected.</div>';SEL=null;act(async()=>{},()=>null)}).catch(err=>{KS.base="";$("kh-bemsg").innerHTML=`<div class="kmsg err">${esc(err.message)}</div>`})}
-  if(t.id==="kh-disconnect"){KS.base="";KS.key="";KS.ex=false;try{localStorage.removeItem("kh-api")}catch(e){}SEL=null;act(async()=>{},()=>null)}
+  if(t.id==="kh-connect")connectBackend();
+  if(t.id==="kh-signin"||t.id==="kh-signup"){const em=$("kh-email").value.trim(),pw=$("kh-pw").value,up=t.id==="kh-signup";
+    if(!em||pw.length<8){$("kh-bemsg").innerHTML='<div class="kmsg err">Enter your email and a password of 8 or more characters.</div>';return}
+    KS.call("POST",up?"/api/signup":"/api/login",{email:em,password:pw}).then(r=>{KS.token=r.token;KS.email=r.email;KS.persist();$("kh-pw").value="";connectBackend()}).catch(err=>{$("kh-bemsg").innerHTML=`<div class="kmsg err">${esc(err.message)}</div>`})}
+  if(t.id==="kh-disconnect"){KS.base="";KS.key="";KS.token="";KS.login=false;KS.email="";$("kh-auth").hidden=true;KS.ex=false;try{localStorage.removeItem("kh-api")}catch(e){}SEL=null;act(async()=>{},()=>null)}
 });
 document.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){const row=e.target.closest&&e.target.closest("tr[data-id]");if(row){e.preventDefault();row.click()}}});
+$("imp-file").addEventListener("change",async e=>{const f=e.target.files[0];if(!f)return;const box=$("imp-msg");
+  let text;try{text=await f.text()}catch(x){box.innerHTML='<div class="kmsg err">Could not read that file.</div>';return}
+  const p=planImport(text,KH.customers);if(p.error){box.innerHTML=`<div class="kmsg err">${esc(p.error)}</div>`;e.target.value="";return}
+  if(!p.add.length){box.innerHTML=`<div class="kmsg err">Nothing to add. ${p.skip.length?esc(p.skip.slice(0,5).join(". "))+".":"The file has no customer rows."}</div>`;e.target.value="";return}
+  const owed=p.add.reduce((s,r)=>s+r.opening,0),sk=p.skip.length?` Skipped ${p.skip.length}: ${esc(p.skip.slice(0,5).join("; "))}${p.skip.length>5?"; and more":""}.`:"";
+  try{await KS.importCustomers(p.add);KH=await KS.load();SEL=null;NOTE={text:`Added ${p.add.length} customer${p.add.length===1?"":"s"}${owed?" with "+R(owed)+" owed in opening balances":""}.${p.skip.length?" Skipped "+p.skip.length+".":""}`};renderK();$("imp-msg").innerHTML=`<div class="kmsg">Added ${p.add.length} customer${p.add.length===1?"":"s"}${owed?`, with ${R(owed)} owed in opening balances`:""}.${sk}</div>`}
+  catch(x){box.innerHTML=`<div class="kmsg err">${esc(x.message)}</div>`}
+  e.target.value=""});
 ["kh-q","kh-f","kh-s"].forEach(id=>$(id).addEventListener("input",()=>{NOTE=null;renderK()}));
 
 // ---- tabs

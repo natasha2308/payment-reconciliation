@@ -28,13 +28,30 @@ def test_overpayment_becomes_advance():
     assert s["balance"] == 0 and s["advance"] == 15000
 
 
-def test_deleting_an_entry_recomputes():
-    cid = c.post("/api/customers", json={"name": "Del"}).json()["id"]
+def test_reversing_an_entry_recomputes_and_keeps_history():
+    cid = c.post("/api/customers", json={"name": "Rev"}).json()["id"]
     c.post("/api/entries", json={"customer_id": cid, "type": "purchase", "date": D(3), "amount": 10000})
     pid = c.post("/api/entries", json={"customer_id": cid, "type": "payment", "date": D(1), "amount": 10000}).json()["id"]
     assert c.get(f"/api/customers/{cid}/statement").json()["balance"] == 0
-    c.delete(f"/api/entries/{pid}")
-    assert c.get(f"/api/customers/{cid}/statement").json()["balance"] == 10000
+    r = c.post(f"/api/entries/{pid}/reverse", json={"reason": "typed twice"})
+    assert r.status_code == 201 and r.json()["reverses"] == pid
+    s = c.get(f"/api/customers/{cid}/statement").json()
+    assert s["balance"] == 10000 and s["payments"] == [] and len(s["corrections"]) == 1
+    allrows = c.get("/api/all").json()["entries"]
+    assert any(e["id"] == pid for e in allrows)                     # the original is still there
+    assert c.post(f"/api/entries/{pid}/reverse", json={}).status_code == 409   # only once
+    assert c.post(f"/api/entries/{r.json()['id']}/reverse", json={}).status_code == 400  # a correction cannot be reversed
+    assert c.post("/api/entries/99999/reverse", json={}).status_code == 404
+    assert c.delete(f"/api/entries/{pid}").status_code in (404, 405)  # entries can no longer be deleted
+
+
+def test_import_adds_customers_and_opening_balance():
+    c.delete("/api/all")
+    r = c.post("/api/import", json={"customers": [{"name": "Old Ram", "phone": "9830000001", "limit": 100000, "opening": 25000, "opening_date": "2026-11-01"}, {"name": "No Debt"}]})
+    assert r.status_code == 201 and r.json()["added"] == 2
+    d = c.get("/api/all").json()
+    assert len(d["customers"]) == 2 and len(d["entries"]) == 1 and d["entries"][0]["note"] == "Opening balance"
+    assert c.post("/api/import", json={"customers": [{"name": " "}]}).status_code == 422
 
 
 def test_rejects_bad_input():

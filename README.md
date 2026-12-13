@@ -48,6 +48,12 @@ Gateway columns needed: transaction ID, amount, payment method, payment date and
 
 The rules live in `ledger.py` (Python) and the same logic in the page (JavaScript). A test runs 500 random accounts through both and checks they agree.
 
+## Undo, reminders and importing
+
+- **Undo, not delete.** Press Undo next to a wrong purchase or payment. A reversal entry is added, the original stays in the history under Corrections, and the balance is worked out without the pair. A correction cannot be undone again, you add the entry again instead. Removing a whole customer still deletes everything about them.
+- **WhatsApp reminder.** Opens WhatsApp with the reminder already typed, using the customer's phone number (10 digit Indian mobiles get +91 added).
+- **CSV import.** Load a notebook or Excel list with `name`, `phone`, `credit limit`, `amount owed` and `owed since` columns. Money already owed becomes an "Opening balance" purchase. Customers already in the list, rows with no name and rows with a bad number or date are skipped, and the page says which.
+
 ## Online khata payments against the gateway report
 
 A payment recorded as "UPI via gateway" or "Card via gateway" should also be in the gateway report. The Regular customers tab looks for a gateway payment with the same method (UPI or card), the same amount and a date within two days. Each gateway payment can be used once. A payment with no match is listed as not found, so you can ask the customer for the UTR. A payment dated outside the report's range cannot be judged, so it is shown as not checked. Cash, UPI direct to your bank and bank transfers are never checked, because they would not be in a gateway report.
@@ -69,9 +75,12 @@ By default the page saves in your browser, so the live demo needs no server. For
     pip install -r server/requirements.txt
     uvicorn server.app:app
 
-Then open the page, go to Regular customers, choose "Save to your own backend instead", and paste the address. It stores customers, entries and past settlement checks in SQLite (`KHATA_DB` sets the file). Set `API_KEY` to require an `X-API-Key` header, and `CORS_ORIGINS` to limit which sites may call it. Run the tests with `python3 -m pytest server`.
+Then open the page, go to Regular customers, choose "Save to your own backend instead", and paste the address. It stores customers, entries and past settlement checks in SQLite (`KHATA_DB` sets the file) or, if `DATABASE_URL` is set, in Postgres. Set `API_KEY` to require an `X-API-Key` header, and `CORS_ORIGINS` to limit which sites may call it. Run the tests with `python3 -m pytest server`.
 
-It has no user accounts yet, so one backend holds one shop's books. Treat it as a single-shop tool until logins are added.
+Run like that, one backend holds one shop's books. To host it for several shops, with Postgres and a login for each, see [HOSTING.md](HOSTING.md). The backend is tested on both SQLite and Postgres:
+
+    python3 -m pytest server
+    DATABASE_URL=postgresql://user:pass@localhost/khata python3 -m pytest server
 
 ## About the sample data
 

@@ -13,8 +13,16 @@ def days_between(a, b):
     return (date.fromisoformat(b) - date.fromisoformat(a)).days
 
 
+def effective(entries):
+    """Entries that count. A 'reversal' entry points at an earlier entry (reverses=id). Both stay in the
+    history, but neither counts towards the balance, as if the mistake had never been made."""
+    undone = {e.get("reverses") for e in entries if e["type"] == "reversal"}
+    return [e for e in entries if e["type"] in ("purchase", "payment") and e["id"] not in undone]
+
+
 def allocate(entries, today, limit=0):
-    """entries: dicts with id, type ('purchase' or 'payment'), date, amount. Returns the account state."""
+    """entries: dicts with id, type ('purchase', 'payment' or 'reversal'), date, amount. Returns the account state."""
+    entries = effective(entries)
     ordered = sorted(entries, key=lambda e: (e["date"], e["id"]))
     pool = sum(e["amount"] for e in ordered if e["type"] == "payment")
     bought = sum(e["amount"] for e in ordered if e["type"] == "purchase")
@@ -71,7 +79,7 @@ def cross_check(entries, gateway, window=2):
     outside the report's first and last day is 'outside', because the report cannot say anything about it.
     Returns {entry id: 'found' | 'missing' | 'outside'} for the payments that are checked.
     """
-    online = sorted((e for e in entries if e["type"] == "payment" and mode_family(e.get("mode"))), key=lambda e: (e["date"], e["id"]))
+    online = sorted((e for e in effective(entries) if e["type"] == "payment" and mode_family(e.get("mode"))), key=lambda e: (e["date"], e["id"]))
     if not gateway:
         return {}
     lo, hi = min(g["date"] for g in gateway), max(g["date"] for g in gateway)

@@ -61,6 +61,9 @@ def build(seed=7):
                                 "note": "", "mode": x["method"] + " via gateway"}); eid += 1
         for cid, amt, mode, when in ((5, 41100, "UPI via gateway", {"date": "2026-11-18"}), (1, 30100, "UPI via gateway", {"date": "2026-11-27"}), (8, 45000, "UPI via gateway", {"days_ago": 3})):
             entries.append({"id": eid, "customer_id": cid, "type": "payment", "amount": amt, "note": "", "mode": mode, **when}); eid += 1
+    # a bill typed in twice by mistake, then reversed. The history keeps both, the balance ignores both.
+    entries.append({"id": eid, "customer_id": 4, "type": "purchase", "days_ago": 2, "amount": 5400, "note": "Biscuits and snacks", "mode": ""}); dup = eid; eid += 1
+    entries.append({"id": eid, "customer_id": 4, "type": "reversal", "days_ago": 1, "amount": 5400, "note": "Entered twice by mistake", "mode": "", "reverses": dup}); eid += 1
     return {"customers": customers, "entries": entries}
 
 
