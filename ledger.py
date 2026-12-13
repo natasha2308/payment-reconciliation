@@ -47,3 +47,52 @@ def ageing(purchases):
         k = "0-7" if p["age"] <= 7 else "8-30" if p["age"] <= 30 else "31+"
         b[k] += p["remaining"]
     return b
+
+
+def mode_family(mode):
+    """Only payments recorded as going through the gateway are checked against its report."""
+    m = (mode or "").lower()
+    if "gateway" not in m:
+        return None
+    return "upi" if "upi" in m else "card" if "card" in m else None
+
+
+def method_family(method):
+    m = (method or "").lower()
+    return "upi" if "upi" in m else "card" if any(k in m for k in ("card", "credit", "debit")) else None
+
+
+def cross_check(entries, gateway, window=2):
+    """Which online payments recorded in a khata can be found in the gateway report?
+
+    entries: khata entries. gateway: dicts with id, date, amount, method (payments only).
+    A gateway payment matches when the method family and amount are the same and the date is within
+    `window` days. Each gateway payment is used once, closest date first. A payment with no match that is dated
+    outside the report's first and last day is 'outside', because the report cannot say anything about it.
+    Returns {entry id: 'found' | 'missing' | 'outside'} for the payments that are checked.
+    """
+    online = sorted((e for e in entries if e["type"] == "payment" and mode_family(e.get("mode"))), key=lambda e: (e["date"], e["id"]))
+    if not gateway:
+        return {}
+    lo, hi = min(g["date"] for g in gateway), max(g["date"] for g in gateway)
+    pool = {}
+    for g in sorted(gateway, key=lambda g: (g["date"], str(g["id"]))):
+        fam = method_family(g["method"])
+        if fam:
+            pool.setdefault((fam, g["amount"]), []).append(g)
+    used, out = set(), {}
+    for e in online:
+        best = None
+        for g in pool.get((mode_family(e["mode"]), e["amount"]), []):
+            if id(g) in used:
+                continue
+            gap = abs(days_between(e["date"], g["date"]))
+            if gap <= window and (best is None or gap < best[0]):
+                best = (gap, g)
+        if best:
+            used.add(id(best[1])); out[e["id"]] = "found"
+        elif e["date"] < lo or e["date"] > hi:
+            out[e["id"]] = "outside"   # the report cannot say anything about these dates
+        else:
+            out[e["id"]] = "missing"
+    return out

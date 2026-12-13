@@ -304,6 +304,7 @@ table:not(#list) tbody tr:hover,.lscroll tbody tr:hover{background:rgba(250,214,
 <section id="terms" hidden>
   <h2>Your agreed fees</h2>
   <p class="soft" id="termnote"></p>
+  <div class="row" style="margin-top:0"><label for="unit" style="margin:0">Amounts in the gateway file are in</label><select id="unit"><option value="rupees">Rupees (₹1,499.00)</option><option value="paise">Paise (149900)</option></select><span class="soft" id="unitnote"></span></div>
   <div class="scroll"><table id="tt"></table></div>
   <div class="row"><label for="gst" style="margin:0">GST on fees (%)</label><input id="gst" type="number" min="0" step="0.01" value="18" style="width:80px"><button id="run">Check my payments</button></div>
   <div id="runmsg"></div>
@@ -341,12 +342,14 @@ table:not(#list) tbody tr:hover,.lscroll tbody tr:hover{background:rgba(250,214,
 </div><aside class="panel" id="kh-detail" aria-live="polite"></aside></div></section>
 <section><h2>Who to ask first</h2><p class="soft">The longer a bill sits, the harder it is to collect. Start at the top.</p>
 <div class="kh-two"><div class="scroll"><table id="kh-first"></table></div><div class="scroll"><table id="kh-age"></table></div></div></section>
+<section id="kh-xsec"><h2>Online payments, checked against your gateway report</h2><p class="soft" id="kh-xnote"></p><div id="kh-xsum"></div><div class="scroll"><table id="kh-xt"></table></div></section>
 <details class="box"><summary>How does a khata account work?</summary>
 <dl><dt>Purchase</dt><dd>Something the customer took and will pay for later. It is added to their account and never edited. If one was entered wrong, remove it and add it again.</dd>
 <dt>Payment</dt><dd>Money the customer handed over, in any amount. It clears their oldest purchases first, then part of the next one.</dd>
 <dt>Balance</dt><dd>All purchases minus all payments. It is worked out every time, never typed in, so it cannot drift.</dd>
 <dt>Waiting</dt><dd>How many days the oldest unpaid purchase has been waiting.</dd>
 <dt>Credit limit</dt><dd>The most you are happy to let this customer owe. You get a warning when a purchase goes over it. It does not stop the sale.</dd>
+<dt>Checked against the gateway</dt><dd>A payment recorded as "UPI via gateway" or "Card via gateway" should also appear in your gateway report, with the same amount, within two days. If it does not, the money may never have arrived, so ask the customer for the UTR before clearing their account. Payments recorded as cash, direct to your bank, or bank transfer are not checked.</dd>
 <dt>Ahead</dt><dd>The customer paid more than they owed. The extra is shown as an advance.</dd></dl></details>
 </div>
 </main>
@@ -371,13 +374,19 @@ function parseCSV(text){
     else f+=c}
   row.push(f);if(row.some(x=>x.trim()!==""))rows.push(row);
   if(!rows.length)return{headers:[],rows:[]};
-  return{headers:rows[0].map(h=>h.trim()),rows:rows.slice(1)};
+  let max=0;rows.slice(0,40).forEach(r=>{max=Math.max(max,r.filter(x=>x.trim()!=="").length)});
+  let h=0;for(let i=0;i<Math.min(rows.length,40);i++){const r=rows[i],n=r.filter(x=>x.trim()!=="").length;if(n>=Math.max(2,Math.ceil(max*.6))&&r.filter(x=>/[A-Za-z]/.test(x)).length>=n*.7){h=i;break}}
+  return{headers:rows[h].map(x=>x.trim()),rows:rows.slice(h+1)};
 }
-const toPaise=v=>{const s=String(v??"").replace(/[₹,\s]|rs\.?|inr/gi,"");if(s==="")return null;const n=Number(s);return Number.isFinite(n)?Math.round(n*100):null};
+const toPaise=(v,unit)=>{let s=String(v??"").trim();if(s==="")return null;s=s.replace(/^\((.*)\)$/,"-$1").replace(/[₹,\s]|rs\.?|inr|cr\.?$/gi,"");if(s==="")return null;const n=Number(s);return Number.isFinite(n)?Math.round(unit==="paise"?n:n*100):null};
+const U=()=>$("unit").value;
 function toDate(v){
   const s=String(v??"").trim();let m;
   if(m=s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/))return Date.UTC(+m[1],+m[2]-1,+m[3]);
   if(m=s.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})/))return Date.UTC(+m[3],+m[2]-1,+m[1]);
+  if(m=s.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2})(?!\d)/))return Date.UTC(2000+ +m[3],+m[2]-1,+m[1]);
+  if(/^\d{10}(\d{3})?$/.test(s)){const d=new Date((s.length===10?+s*1000:+s)+19800000);return Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate())}
+  if(m=s.match(/^(\d{1,2})[ -]([A-Za-z]{3})[a-z]*[ ,-]+(\d{2,4})/)){const mi=["jan","feb","mar","apr","may","jun","jul","aug","sep","oct","nov","dec"].indexOf(m[2].toLowerCase());if(mi>=0)return Date.UTC(m[3].length===2?2000+ +m[3]:+m[3],mi,+m[1])}
   return null;
 }
 const DAY=864e5,iso=t=>new Date(t).toISOString().slice(0,10);
@@ -385,19 +394,22 @@ const dshow=t=>new Date(t).toLocaleDateString("en-GB",{day:"numeric",month:"shor
 function workdays(a,b){let n=0;for(let t=a+DAY;t<=b;t+=DAY){const d=new Date(t).getUTCDay();if(d>0&&d<6)n++}return n}
 
 // ---------- column mapping
-const TXF=[["id","Transaction ID",1,["id","payment id","entity","txn"]],["amount","Amount",1,["amount","gross"]],["method","Payment method",1,["method","mode"]],["created","Payment date",1,["created","paid","date"]],["fee","Fee",1,["fee","mdr","charge"]],["tax","GST on fee",0,["tax","gst"]],["type","Type (payment or refund)",0,["type","kind"]],["settled","Settled date",0,["settled"]],["utr","Settlement reference (UTR)",0,["utr","settlement"]]];
-const BKF=[["utr","Settlement reference (UTR)",1,["utr","reference","narration","ref"]],["amount","Amount credited",1,["amount","credit"]],["date","Credit date",0,["credited","date"]]];
+const TXF=[["id","Transaction ID",1,["entity_id","id","event id","payment id","entity","txn"]],["amount","Amount",1,["amount","transaction amount","event amount","gross"]],["method","Payment method",1,["method","payment mode","mode"]],["created","Payment date",1,["created_at","created","transaction time","event time","paid","date"]],["fee","Fee",1,["fee","transaction service charge","mdr","charge"]],["tax","GST on fee",0,["tax","txn st/gst","gst"]],["type","Type (payment or refund)",0,["type","event type","kind"]],["settled","Settled date",0,["settled_at","settlement date","settled"]],["utr","Settlement reference (UTR)",0,["settlement_utr","utr","settlement"]]];
+const BKF=[["utr","Settlement reference (UTR), or the narration that contains it",1,["utr","narration","description","particulars","remarks","reference","ref"]],["amount","Amount credited",1,["deposit","credit","amount"]],["date","Credit date",0,["credited","value dt","date"]]];
 let files={tx:null,bk:null},maps={tx:{},bk:{}};
 function guess(headers,keys){const low=headers.map(h=>h.toLowerCase());for(const k of keys){const i=low.findIndex(h=>h===k);if(i>=0)return i}for(const k of keys){const i=low.findIndex(h=>h.includes(k));if(i>=0)return i}return -1}
 function mapUI(el,fields,file,store){
   el.innerHTML=fields.map(([k,label,req,keys])=>{
     if(!(k in store))store[k]=guess(file.headers,keys);
     return `<div><label for="m_${el.id}_${k}">${label}${req?"":" (optional)"}</label><select id="m_${el.id}_${k}" data-k="${k}">${req?"":'<option value="-1">None</option>'}${req&&store[k]<0?'<option value="-1">Choose a column</option>':""}${file.headers.map((h,i)=>`<option value="${i}" ${store[k]===i?"selected":""}>${esc(h)}</option>`).join("")}</select></div>`}).join("");
-  el.onchange=e=>{store[e.target.dataset.k]=+e.target.value;if(el.id==="mtx")fillTerms()};
+  el.onchange=e=>{store[e.target.dataset.k]=+e.target.value;if(el.id==="mtx"){autoUnit();fillTerms()}};
 }
+function autoUnit(){const h=files.tx.headers.map(x=>x.toLowerCase()),m=maps.tx;let u="rupees";
+  if(h.includes("entity_id")||h.includes("settlement_utr")||(h.includes("credit")&&h.includes("debit"))){const i=m.amount>=0?m.amount:h.indexOf("amount");if(i>=0&&files.tx.rows.slice(0,200).every(r=>r[i]===""||/^-?\d+$/.test(String(r[i]).trim())))u="paise"}
+  $("unit").value=u;$("unitnote").textContent=u==="paise"?"Set automatically, because the file looks like a Razorpay API export.":""}
 function afterLoad(){
   $("mapping").hidden=!(files.tx&&files.bk);if(!(files.tx&&files.bk))return;
-  mapUI($("mtx"),TXF,files.tx,maps.tx);mapUI($("mbk"),BKF,files.bk,maps.bk);fillTerms();$("terms").hidden=false;
+  mapUI($("mtx"),TXF,files.tx,maps.tx);mapUI($("mbk"),BKF,files.bk,maps.bk);if(!SAMPLEMODE)autoUnit();fillTerms();$("terms").hidden=false;
   $("mapping").open=!(TXF.every(([k,,r])=>!r||maps.tx[k]>=0)&&BKF.every(([k,,r])=>!r||maps.bk[k]>=0));
 }
 async function readFile(input,key){
@@ -408,10 +420,12 @@ async function readFile(input,key){
   files[key]=p;maps[key]={};$("demo").hidden=true;$("tbs").textContent="Your files";$("loadmsg").innerHTML=`<div class="msg ok">Loaded ${p.rows.length.toLocaleString("en-IN")} rows from ${esc(f.name)}.</div>`;afterLoad();
 }
 $("ftx").onchange=()=>readFile($("ftx"),"tx");$("fbk").onchange=()=>readFile($("fbk"),"bk");
+let SAMPLEMODE=false;$("unit").onchange=()=>{if(files.tx&&maps.tx.method>=0)fillTerms()};
 $("sample").onclick=e=>{
+  SAMPLEMODE=true;$("unit").value="rupees";$("unitnote").textContent="";
   files.tx=parseCSV(SAMPLE.tx);files.bk=parseCSV(SAMPLE.bk);maps={tx:{},bk:{}};
   $("loadmsg").innerHTML='<div class="msg ok">Sample data loaded. It is made up, with problems planted on purpose.</div>';
-  afterLoad();fillTerms(SAMPLE.terms);$("run").click();
+  afterLoad();fillTerms(SAMPLE.terms);SAMPLEMODE=false;$("run").click();
   $("mapping").hidden=true;$("terms").hidden=true;$("loadmsg").innerHTML="";$("demo").hidden=false;$("tbs").textContent="Example data";
   if(e&&e.isTrusted)$("results").scrollIntoView();
 };
@@ -421,7 +435,7 @@ function fillTerms(preset){
   const m=maps.tx,rows=files.tx.rows,seen={};
   if(m.method>=0)for(const r of rows){const k=(r[m.method]||"").trim();if(!k)continue;
     const o=seen[k]||(seen[k]={n:0,rates:{}});o.n++;
-    const a=toPaise(r[m.amount]),f=m.fee>=0?toPaise(r[m.fee]):null;
+    const a=toPaise(r[m.amount],U()),f=m.fee>=0?toPaise(r[m.fee],U()):null;
     if(a>0&&f!=null){const rt=(f/a*100).toFixed(2);o.rates[rt]=(o.rates[rt]||0)+1}}
   const names=Object.keys(seen).sort((a,b)=>seen[b].n-seen[a].n).slice(0,12);
   $("termnote").textContent=preset?"Example contract rates for the sample data.":"Prefilled with the most common rate in your file. Replace these with the rates in your gateway contract, otherwise overcharges can't show up.";
@@ -436,18 +450,24 @@ function analyse(){
   for(const [k,,req] of TXF)if(req&&!(mt[k]>=0))throw new Error(`Choose a gateway column for "${TXF.find(f=>f[0]==k)[1]}".`);
   for(const [k,,req] of BKF)if(req&&!(mb[k]>=0))throw new Error(`Choose a bank column for "${BKF.find(f=>f[0]==k)[1]}".`);
   const terms={};document.querySelectorAll("#tt tr[data-m]").forEach(tr=>{const i=tr.querySelectorAll("input");terms[tr.dataset.m]={bps:Math.round(+i[0].value*100),days:+i[1].value}});
-  const hasUtr=mt.utr>=0,hasTax=mt.tax>=0,skipped={bad:0,dup:0,nomethod:0},ids=new Set(),tx=[];
+  const hasUtr=mt.utr>=0,hasTax=mt.tax>=0,skipped={bad:0,dup:0,nomethod:0,other:0,otherCredit:0},ids=new Set(),tx=[],un=U();
   for(const r of T.rows){
-    const id=(r[mt.id]||"").trim(),amount=toPaise(r[mt.amount]),created=toDate(r[mt.created]),fee=toPaise(r[mt.fee]);
+    const id=(r[mt.id]||"").trim(),amount=toPaise(r[mt.amount],un),created=toDate(r[mt.created]),fee=toPaise(r[mt.fee],un);
     if(!id||amount==null||created==null||fee==null){skipped.bad++;continue}
+    const tv=mt.type>=0?String(r[mt.type]||""):"";if(/adjust|transfer|settlement|chargeback|dispute|reserve/i.test(tv)){skipped.other++;continue}
     if(ids.has(id)){skipped.dup++;continue}ids.add(id);
-    const method=(r[mt.method]||"").trim(),type=mt.type>=0&&/refund/i.test(r[mt.type]||"")?"refund":"payment";
+    const method=(r[mt.method]||"").trim(),type=/refund/i.test(tv)?"refund":"payment";
     const utr=hasUtr?(r[mt.utr]||"").trim():"",settled=mt.settled>=0?toDate(r[mt.settled]):null;
-    const done=hasUtr?utr!=="":settled!=null,tax=hasTax?(toPaise(r[mt.tax])||0):0;
+    const done=hasUtr?utr!=="":settled!=null,tax=hasTax?(toPaise(r[mt.tax],un)||0):0;
     tx.push({id,type,method,created,amount,fee,tax,utr,settled,done});
   }
   if(!tx.length)throw new Error("No usable rows in the gateway file. Check that the amount, date and fee columns are right.");
-  const bank=[];for(const r of B.rows){const u=(r[mb.utr]||"").trim(),a=toPaise(r[mb.amount]);if(!u||a==null){skipped.bad++;continue}bank.push({utr:u,amount:a})}
+  const gmap=new Map(tx.filter(t=>t.utr).map(t=>[t.utr.toUpperCase(),t.utr])),bank=[];
+  for(const r of B.rows){const cell=(r[mb.utr]||"").trim(),raw=r[mb.amount];if(String(raw??"").trim()===""||!r.some(x=>String(x).trim()))continue;
+    const a=toPaise(raw);if(a==null){skipped.bad++;continue}if(a<=0)continue;
+    let u=gmap.get(cell.toUpperCase())||"";
+    if(!u){const hit=r.join(" ").split(/[^A-Za-z0-9]+/).find(t=>t&&gmap.has(t.toUpperCase()));if(hit)u=gmap.get(hit.toUpperCase());else if(/^[A-Za-z0-9]{6,30}$/.test(cell))u=cell;else{skipped.otherCredit++;continue}}
+    bank.push({utr:u,amount:a})}
   const pay=tx.filter(t=>t.type=="payment"),sum=(a,f)=>a.reduce((s,x)=>s+f(x),0);
   for(const t of pay){const c=terms[t.method]||{bps:0,days:2};t.dueFee=Math.round(t.amount*c.bps/10000);t.dueTax=hasTax?Math.round(t.dueFee*gst):0;t.days=c.days}
   const settled=pay.filter(t=>t.done),unsettled=pay.filter(t=>!t.done);
@@ -462,6 +482,7 @@ function analyse(){
   const overList=settled.filter(t=>t.fee+t.tax>t.dueFee+t.dueTax),lateList=settled.filter(t=>t.settled&&workdays(t.created,t.settled)>t.days).map(t=>({...t,took:workdays(t.created,t.settled)}));
   const ages=[["Up to 14 days",0],["15 to 28 days",0],["Over 28 days",0]];
   for(const t of unsettled){const d=(asOf-t.created)/DAY;ages[d<=14?0:d<=28?1:2][1]+=t.amount}
+  window.GW=tx.filter(t=>t.type==="payment").map(t=>({id:t.id,date:iso(t.created),amount:t.amount,method:t.method}));
   return{overList,lateList,bridge,methods,ages,unsettled,payouts:payouts.filter(p=>p.expected!==p.received).sort((a,b)=>(b.expected-b.received)-(a.expected-a.received)),unknown,hasUtr,skipped,count:tx.length};
 }
 
@@ -530,7 +551,7 @@ function drawPipe(D){
 }
 function render(D){
   const b=D.bridge,chase=b.unsettled+Math.max(b.overcharge,0)+Math.max(b.payout_gap,0);
-  (window.GLQ=window.GLQ||{}).d=chase;if(window.setGlance)setGlance("d",chase);
+  (window.GLQ=window.GLQ||{}).d=chase;if(window.setGlance)setGlance("d",chase);if(window.onGateway)onGateway();
   $("head").innerHTML=chase>0?`<span data-n="${chase}" data-d="1">${rr(chase)}</span> needs chasing`:"Nothing needs chasing";
   $("headsub").textContent=`Customers paid ${rs(b.collected)}. ${chase>0?`That is ${(chase/Math.max(b.collected,1)*100).toFixed(1)}% of it. Here is what to chase:`:"Everything lines up."}`;
   const lateM=D.methods.filter(m=>m.late>10).sort((x,y)=>y.late-x.late)[0],overM=D.methods.filter(m=>m.overcharge>0),gap=Math.max(b.payout_gap,0);
@@ -551,7 +572,7 @@ function render(D){
   $("bridge").innerHTML=html+bar("Reached your bank",b.received,0);
   const tie=b.collected-b.unsettled-b.fee-b.overcharge-b.refunds-b.payout_gap+b.unknown-b.received;
   const dropped=D.skipped.bad+D.skipped.dup;
-  $("tie").innerHTML=`<div class="msg ${tie===0&&!dropped?"ok":""}">${tie===0?"Every rupee is accounted for.":`The steps are off by ${rs(tie)}, so check your columns.`} Read ${D.count.toLocaleString("en-IN")} gateway rows.${D.skipped.dup?` Ignored ${D.skipped.dup} repeated transaction IDs.`:""}${D.skipped.bad?` Skipped ${D.skipped.bad} rows with a missing ID, amount, date or fee.`:""}</div>`;
+  $("tie").innerHTML=`<div class="msg ${tie===0&&!dropped?"ok":""}">${tie===0?"Every rupee is accounted for.":`The steps are off by ${rs(tie)}, so check your columns.`} Read ${D.count.toLocaleString("en-IN")} gateway rows.${D.skipped.dup?` Ignored ${D.skipped.dup} repeated transaction IDs.`:""}${D.skipped.bad?` Skipped ${D.skipped.bad} rows with a missing ID, amount, date or fee.`:""}${D.skipped.other?` Left out ${D.skipped.other} rows that are not payments or refunds (adjustments, transfers, settlement lines).`:""}${D.skipped.otherCredit?` Ignored ${D.skipped.otherCredit} bank credits that do not mention any payout reference.`:""}</div>`;
   $("methods").innerHTML=row(["Payment method","Customers paid","Fee you agreed","Fee charged","Charged too much","Paid late"],"th")+D.methods.map(m=>row([esc(m.method),rs(m.collected),(m.bps/100).toFixed(2)+"%",[(m.charged/100).toFixed(2)+"%",m.overcharge>0?"bad":""],[rs(m.overcharge),m.overcharge>0?"bad":""],[m.late==null?"No dates":m.late+"%",m.late>10?"bad":""]])).join("");
   const over=D.methods.filter(m=>m.overcharge>0),slow=D.methods.filter(m=>m.late>10);
   $("insight").textContent=(over.length?over.map(m=>`${m.method} fees went above the agreed rate from ${dshow(m.since)}.`).join(" "):"No fees above the agreed rates.")+" "+(slow.length?slow.map(m=>`${m.late}% of ${m.method.toLowerCase()} payments were paid out late.`).join(" "):"No method is paying out late.");
@@ -670,6 +691,20 @@ function allocate(entries,today,limit){
 }
 function ageing(purchases){const b={a:0,b:0,c:0};purchases.forEach(p=>{if(p.remaining<=0)return;if(p.age<=7)b.a+=p.remaining;else if(p.age<=30)b.b+=p.remaining;else b.c+=p.remaining});return b}
 
+// ---- online payments against the gateway report: same rule as ledger.cross_check
+const famMode=m=>{m=(m||"").toLowerCase();return m.includes("gateway")?(m.includes("upi")?"upi":m.includes("card")?"card":null):null};
+const famMeth=m=>{m=(m||"").toLowerCase();return m.includes("upi")?"upi":/card|credit|debit/.test(m)?"card":null};
+function crossCheck(entries,gw,win){
+  win=win==null?2:win;const out={};if(!gw||!gw.length)return out;
+  const online=entries.filter(e=>e.type==="payment"&&famMode(e.mode)).sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:a.id-b.id);
+  let lo=gw[0].date,hi=gw[0].date;gw.forEach(g=>{if(g.date<lo)lo=g.date;if(g.date>hi)hi=g.date});
+  const pool={};gw.slice().sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:String(a.id)<String(b.id)?-1:String(a.id)>String(b.id)?1:0).forEach(g=>{const f=famMeth(g.method);if(f)(pool[f+"|"+g.amount]=pool[f+"|"+g.amount]||[]).push(g)});
+  const used=new Set();
+  online.forEach(e=>{let best=null;(pool[famMode(e.mode)+"|"+e.amount]||[]).forEach(g=>{if(used.has(g))return;const gap=Math.abs(dayDiff(e.date,g.date));if(gap<=win&&(best===null||gap<best.gap))best={gap,g}});
+    if(best){used.add(best.g);out[e.id]="found"}else out[e.id]=(e.date<lo||e.date>hi)?"outside":"missing"});
+  return out;
+}
+
 // ---- storage: this browser, or the FastAPI backend
 const KS={base:"",key:"",mem:null,ex:false,
   init(){let q=null;try{q=new URLSearchParams(location.search).get("api")}catch(e){}
@@ -679,9 +714,9 @@ const KS={base:"",key:"",mem:null,ex:false,
     let r;try{r=await fetch(this.base+path,{method,headers:Object.assign({"Content-Type":"application/json"},this.key?{"X-API-Key":this.key}:{}),body:body?JSON.stringify(body):undefined})}catch(e){throw new Error("Could not reach the backend at "+this.base)}
     if(!r.ok){let m="The backend answered "+r.status;try{const j=await r.json();if(j.detail)m=typeof j.detail==="string"?j.detail:j.detail.map(x=>x.msg).join(", ")}catch(e){}throw new Error(m)}
     return r.json()},
-  readLocal(){try{const d=JSON.parse(localStorage.getItem("kh-data"));if(d&&d.customers&&d.entries)return d}catch(e){}return null},
+  readLocal(){try{const d=JSON.parse(localStorage.getItem("kh-data"));if(d&&d.customers&&d.entries&&(d.v===2||!d.example))return d}catch(e){}return null},
   save(){try{localStorage.setItem("kh-data",JSON.stringify(this.mem))}catch(e){}},
-  seedLocal(){const t=todayISO();const d={customers:KSEED.customers.map(c=>({...c})),entries:KSEED.entries.map(e=>({id:e.id,customer_id:e.customer_id,type:e.type,date:addDays(t,-e.days_ago),amount:e.amount,note:e.note,mode:e.mode})),runs:[],seq:{c:KSEED.customers.length+1,e:KSEED.entries.length+1,r:1},example:true};return d},
+  seedLocal(){const t=todayISO();const d={customers:KSEED.customers.map(c=>({...c})),entries:KSEED.entries.map(e=>({id:e.id,customer_id:e.customer_id,type:e.type,date:e.date||addDays(t,-e.days_ago),amount:e.amount,note:e.note,mode:e.mode})),runs:[],seq:{c:KSEED.customers.length+1,e:KSEED.entries.length+1,r:1},example:true,v:2};return d},
   async load(){
     if(this.api){const d=await this.call("GET","/api/all");d.example=this.ex;return d}
     if(!this.mem){this.mem=this.readLocal();if(!this.mem){let cleared=false;try{cleared=localStorage.getItem("kh-cleared")==="1"}catch(e){}this.mem=cleared?{customers:[],entries:[],runs:[],seq:{c:1,e:1,r:1},example:false}:this.seedLocal();this.save()}}
@@ -695,12 +730,13 @@ const KS={base:"",key:"",mem:null,ex:false,
   async wipe(){if(this.api){this.ex=false;return this.call("DELETE","/api/all")}try{localStorage.setItem("kh-cleared","1")}catch(e){}this.mem={customers:[],entries:[],runs:[],seq:{c:1,e:1,r:1},example:false};this.save()}
 };
 
-window.KHATA={allocate:allocate,ageing:ageing};
+window.KHATA={allocate:allocate,ageing:ageing,crossCheck:crossCheck};
 // ---- state and helpers
-let KH={customers:[],entries:[],runs:[]},SEL=null,NOTE=null,ACC={},FOCUS=null;
+let KH={customers:[],entries:[],runs:[]},SEL=null,NOTE=null,ACC={},FOCUS=null,XC={};
 const ent=id=>KH.entries.filter(e=>e.customer_id===id);
 function parseRupees(v){const s=String(v).replace(/[₹,\s]/g,"");if(!/^\d+(\.\d{1,2})?$/.test(s))return null;const p=Math.round(parseFloat(s)*100);return p>0&&p<=1e10?p:null}
-function compute(){const t=todayISO();ACC={};KH.customers.forEach(c=>{ACC[c.id]=allocate(ent(c.id),t,c.limit)})}
+function compute(){const t=todayISO();ACC={};KH.customers.forEach(c=>{ACC[c.id]=allocate(ent(c.id),t,c.limit)});XC=window.GW&&GW.length?crossCheck(KH.entries,GW):{}}
+window.onGateway=()=>{if(KH&&KH.customers)renderK()};
 async function act(fn,note){try{await fn();KH=await KS.load();NOTE=note?note():null}catch(e){NOTE={err:true,text:e.message}}renderK()}
 const clip=async t=>{try{await navigator.clipboard.writeText(t);return true}catch(e){try{const a=document.createElement("textarea");a.value=t;a.style.position="fixed";a.style.opacity="0";document.body.appendChild(a);a.select();const ok=document.execCommand("copy");a.remove();return ok}catch(e2){return false}}};
 
@@ -720,7 +756,8 @@ function drawCards(S){
    `<div class="kc ${S.total>0?"bad":""}"><span class="t">Owed to you</span><b>${R(S.total)}</b><span>${S.owing.length} of ${KH.customers.length} customers</span></div>`+
    `<div class="kc ${S.longest&&S.longest.a.oldest>OVERDUE?"bad":""}"><span class="t">Waiting longest</span><b>${S.longest?S.longest.a.oldest+" days":"None"}</b><span>${S.longest?esc(S.longest.c.name):"Nobody owes anything"}</span></div>`+
    `<div class="kc ${S.late>0?"bad":""}"><span class="t">Older than 30 days</span><b>${R(S.late)}</b><span>${S.rows.filter(r=>r.a.overdue).length} customers</span></div>`+
-   `<div class="kc ${S.over.length?"bad":""}"><span class="t">Over credit limit</span><b>${S.over.length}</b><span>${S.over.length?S.over.map(r=>esc(r.c.name)).slice(0,2).join(", ")+(S.over.length>2?" and more":""):"Everyone is within limit"}</span></div>`;
+   `<div class="kc ${S.over.length?"bad":""}"><span class="t">Over credit limit</span><b>${S.over.length}</b><span>${S.over.length?S.over.map(r=>esc(r.c.name)).slice(0,2).join(", ")+(S.over.length>2?" and more":""):"Everyone is within limit"}</span></div>`+
+   (()=>{const m=KH.entries.filter(e=>XC[e.id]==="missing"),amt=m.reduce((s,e)=>s+e.amount,0);return `<div class="kc ${m.length?"bad":""}"><span class="t">Online payments not found</span><b>${window.GW&&GW.length?m.length:"-"}</b><span>${window.GW&&GW.length?(m.length?R(amt)+" missing from the gateway":"All found in the gateway report"):"Load a gateway report to check"}</span></div>`})();
   setGlance("k",S.total,`owed by ${S.owing.length} regular customer${S.owing.length===1?"":"s"}`);
 }
 function visibleCustomers(S){
@@ -747,12 +784,12 @@ function drawDetail(){
   ${note}
   <div class="kforms noprint">
    <form id="f-buy" autocomplete="off"><b>New purchase</b><label for="b-amt">Amount (₹)</label><input id="b-amt" inputmode="decimal" placeholder="450" required><label for="b-note">What they took</label><input id="b-note" maxlength="120" placeholder="Atta, oil"><label for="b-date">Date</label><input id="b-date" type="date" value="${todayISO()}" max="${todayISO()}" required><div class="row"><button type="submit">Add purchase</button></div></form>
-   <form id="f-pay" autocomplete="off"><b>Payment received</b><label for="p-amt">Amount (₹)</label><input id="p-amt" inputmode="decimal" placeholder="${a.balance>0?(a.balance/100):"500"}" required>${a.balance>0?'<button type="button" class="full" id="p-full">Full balance</button>':""}<label for="p-mode">How</label><select id="p-mode"><option>Cash</option><option>UPI</option><option>Card</option><option>Bank transfer</option></select><label for="p-date">Date</label><input id="p-date" type="date" value="${todayISO()}" max="${todayISO()}" required><div class="row"><button type="submit">Record payment</button></div></form>
+   <form id="f-pay" autocomplete="off"><b>Payment received</b><label for="p-amt">Amount (₹)</label><input id="p-amt" inputmode="decimal" placeholder="${a.balance>0?(a.balance/100):"500"}" required>${a.balance>0?'<button type="button" class="full" id="p-full">Full balance</button>':""}<label for="p-mode">How</label><select id="p-mode"><option>Cash</option><option>UPI direct to bank</option><option>UPI via gateway</option><option>Card via gateway</option><option>Bank transfer</option></select><label for="p-date">Date</label><input id="p-date" type="date" value="${todayISO()}" max="${todayISO()}" required><div class="row"><button type="submit">Record payment</button></div></form>
   </div>
   <h4>Purchases</h4>
   <div class="scroll"><table><thead><tr><th>Date</th><th>What</th><th>Amount</th><th>Still owed</th><th class="noprint"></th></tr></thead><tbody>${a.purchases.slice().reverse().map(p=>`<tr><td>${fmtDate(p.date)}</td><td>${esc(p.note||"-")}</td><td>${rs(p.amount)}</td><td class="${p.remaining>0?"bad":""}">${p.remaining>0?rs(p.remaining)+(p.paid>0?" (part paid)":""):"✓ paid"}</td><td class="noprint"><button class="xb" data-del="${p.id}" aria-label="Remove this purchase" title="Remove this purchase">×</button></td></tr>`).join("")||'<tr><td colspan="5" class="soft">No purchases yet.</td></tr>'}</tbody></table></div>
   <h4>Payments received</h4>
-  <div class="scroll"><table><thead><tr><th>Date</th><th>How</th><th>Amount</th><th class="noprint"></th></tr></thead><tbody>${pays.map(p=>`<tr><td>${fmtDate(p.date)}</td><td>${esc(p.mode||"-")}</td><td>${rs(p.amount)}</td><td class="noprint"><button class="xb" data-del="${p.id}" aria-label="Remove this payment" title="Remove this payment">×</button></td></tr>`).join("")||'<tr><td colspan="4" class="soft">No payments yet.</td></tr>'}</tbody></table></div>
+  <div class="scroll"><table><thead><tr><th>Date</th><th>How</th><th>Amount</th><th>Gateway</th><th class="noprint"></th></tr></thead><tbody>${pays.map(p=>`<tr><td>${fmtDate(p.date)}</td><td>${esc(p.mode||"-")}</td><td>${rs(p.amount)}</td><td class="${XC[p.id]==="missing"?"bad":""}">${XC[p.id]==="found"?"✓ found":XC[p.id]==="missing"?"Not found":XC[p.id]==="outside"?"Not checked":"-"}</td><td class="noprint"><button class="xb" data-del="${p.id}" aria-label="Remove this payment" title="Remove this payment">×</button></td></tr>`).join("")||'<tr><td colspan="5" class="soft">No payments yet.</td></tr>'}</tbody></table></div>
   <div class="kact noprint"><button type="button" class="alt" id="k-rem">Copy reminder message</button><button type="button" class="alt" id="k-stm">Copy statement</button><button type="button" class="alt" id="k-prt">Print statement</button><button type="button" class="alt" id="k-del">Remove customer</button></div>`;
   box.querySelectorAll(".meter i").forEach(i=>{const w=i.style.width;i.style.width="0";requestAnimationFrame(()=>requestAnimationFrame(()=>{i.style.width=w}))});
   if(FOCUS){const f=$(FOCUS);FOCUS=null;if(f)f.focus()}
@@ -762,6 +799,17 @@ function drawFirst(S){
   $("kh-first").innerHTML=`<thead><tr><th>Customer</th><th>Owes</th><th>Waiting</th></tr></thead><tbody>`+(t.map(r=>`<tr tabindex="0" data-id="${r.c.id}" style="cursor:pointer"><td>${esc(r.c.name)}</td><td>${R(r.a.balance)}</td><td class="${r.a.overdue?"bad":""}">${r.a.oldest} days</td></tr>`).join("")||'<tr><td colspan="3" class="soft">Nobody owes anything right now.</td></tr>')+"</tbody>";
   const g={a:0,b:0,c:0};S.rows.forEach(r=>{const x=ageing(r.a.purchases);g.a+=x.a;g.b+=x.b;g.c+=x.c});
   $("kh-age").innerHTML=`<thead><tr><th>Owed for</th><th>Amount</th></tr></thead><tbody><tr><td>Up to 7 days</td><td>${rs(g.a)}</td></tr><tr><td>8 to 30 days</td><td>${rs(g.b)}</td></tr><tr><td>Over 30 days</td><td class="${g.c>0?"bad":""}">${rs(g.c)}</td></tr><tr><td><b>Total</b></td><td><b>${rs(g.a+g.b+g.c)}</b></td></tr></tbody>`;
+}
+function drawX(){
+  const gw=window.GW||[],online=KH.entries.filter(e=>e.type==="payment"&&famMode(e.mode)),nm={};KH.customers.forEach(c=>{nm[c.id]=c.name});
+  if(!gw.length){$("kh-xnote").textContent="Load a gateway report in Daily customers, and the online payments recorded here are checked against it.";$("kh-xsum").innerHTML="";$("kh-xt").innerHTML="";return}
+  let lo=gw[0].date,hi=gw[0].date;gw.forEach(g=>{if(g.date<lo)lo=g.date;if(g.date>hi)hi=g.date});
+  $("kh-xnote").textContent=`Checked against ${$("demo").hidden?"your gateway report":"the example gateway report"}, which covers ${fmtDate(lo)} to ${fmtDate(hi)}. Only payments recorded as "UPI via gateway" or "Card via gateway" are checked.`;
+  if(!online.length){$("kh-xsum").innerHTML='<div class="kmsg">No online payments recorded yet. Record a payment as "UPI via gateway" or "Card via gateway" and it is checked here.</div>';$("kh-xt").innerHTML="";return}
+  const f=online.filter(e=>XC[e.id]==="found").length,m=online.filter(e=>XC[e.id]==="missing"),o=online.filter(e=>XC[e.id]==="outside");
+  $("kh-xsum").innerHTML=`<div class="kmsg ${m.length?"err":""}">${online.length} online payment${online.length===1?"":"s"} checked: ${f} found in the gateway report, ${m.length} not found.${o.length?` ${o.length} ${o.length===1?"falls":"fall"} outside the report's dates, so ${o.length===1?"it":"they"} could not be checked.`:""}${m.length?" If a customer said they paid online but the gateway never saw it, the money did not arrive. Ask for the UTR before clearing their account. If they paid another way, change how it was recorded.":""}</div>`;
+  const rows=m.concat(o).sort((a,b)=>a.date<b.date?1:-1);
+  $("kh-xt").innerHTML=rows.length?`<thead><tr><th>Customer</th><th>Date</th><th>How</th><th>Amount</th><th>Result</th></tr></thead><tbody>`+rows.map(e=>`<tr tabindex="0" data-id="${e.customer_id}" style="cursor:pointer"><td>${esc(nm[e.customer_id]||"")}</td><td>${fmtDate(e.date)}</td><td>${esc(e.mode)}</td><td>${rs(e.amount)}</td><td>${XC[e.id]==="missing"?'<span class="st">Not in gateway</span>':'<span class="st ok" style="color:var(--mute);border-color:var(--mute)">Not checked</span>'}</td></tr>`).join("")+"</tbody>":"";
 }
 function drawWhere(){
   $("kh-where").textContent=KS.api?"Saved on your backend: "+KS.base:"Saved in this browser only.";
@@ -774,11 +822,12 @@ function drawRuns(){
   const sec=$("runs"),r=KH.runs||[];sec.hidden=!r.length;if(!r.length)return;
   $("runs-t").innerHTML=`<thead><tr><th>Checked on</th><th>Orders</th><th>Customers paid</th><th>Needs chasing</th><th>Never sent</th><th>Payouts short</th></tr></thead><tbody>`+r.map(x=>{const s=x.summary||{},d=new Date(x.created_at),chase=(s.unsettled||0)+(s.overcharge||0)+(s.payout_gap||0);return `<tr><td>${d.getDate()} ${MON[d.getMonth()]}, ${pad(d.getHours())}:${pad(d.getMinutes())}</td><td>${(s.count||0).toLocaleString("en-IN")}</td><td>${rs(s.collected||0)}</td><td class="${chase>0?"bad":""}">${rs(chase)}</td><td>${rs(s.unsettled||0)}</td><td>${rs(s.payout_gap||0)}</td></tr>`}).join("")+"</tbody>";
 }
-function renderK(){compute();const S=summary();drawCards(S);drawList(S);drawDetail();drawFirst(S);drawWhere();drawRuns();NOTE=null}
+function renderK(){compute();const S=summary();drawCards(S);drawList(S);drawDetail();drawFirst(S);drawX();drawWhere();drawRuns();NOTE=null}
 
 // ---- messages people can send
 function reminder(c,a){const p=a.purchases.filter(x=>x.remaining>0)[0];return `Hi ${c.name}, a reminder from the shop: you have ${R(a.balance)} pending on your khata.${p?` The oldest bill is from ${fmtDate(p.date)} (${a.oldest} days ago).`:""} You can pay by UPI or cash. Thank you!`}
 function statement(c,a){const L=[`Statement for ${c.name}, ${fmtDate(todayISO())}`,""];a.purchases.forEach(p=>L.push(`${fmtDate(p.date)}  ${p.note||"Purchase"}  ${R(p.amount)}  ${p.remaining>0?"owed "+R(p.remaining):"paid"}`));L.push("",`Bought: ${R(a.bought)}`,`Paid: ${R(a.paid)}`,a.advance>0?`Ahead by: ${R(a.advance)}`:`Balance: ${R(a.balance)}`);return L.join("\n")}
+function gwNote(c){const last=ent(c.id).filter(e=>e.type==="payment").sort((a,b)=>b.id-a.id)[0];if(!last||!famMode(last.mode)||!window.GW||!GW.length)return "";const s=crossCheck(KH.entries,GW)[last.id];return s==="found"?" It is in the gateway report.":s==="missing"?" It is NOT in the gateway report. Ask the customer for the UTR.":s==="outside"?" It is dated outside the gateway report, so it could not be checked.":""}
 function payNote(before,after,amt){const nc=after.purchases.filter(p=>p.remaining===0).length-before.purchases.filter(p=>p.remaining===0).length;let s=R(amt)+" received. ";if(nc>0)s+=`Cleared ${nc} oldest purchase${nc>1?"s":""}. `;const part=after.purchases.find(p=>p.remaining>0&&p.paid>0);if(part)s+=`${R(part.remaining)} still left on the ${fmtDate(part.date)} purchase. `;s+=after.advance>0?`They are ${R(after.advance)} ahead.`:after.balance===0?"The account is clear.":`${R(after.balance)} still owed.`;return s}
 
 // ---- events
@@ -796,11 +845,11 @@ document.addEventListener("submit",e=>{
   if(f==="f-buy"){const note=$("b-note").value.trim();
     act(()=>KS.addEntry({customer_id:c.id,type:"purchase",date:dt,amount:amt,note,mode:""}),()=>{const n=allocate(ent(c.id),todayISO(),c.limit);return {text:`${R(amt)} added. ${n.overLimit?`This takes ${c.name} over the ${R(c.limit)} limit. `:""}They now owe ${R(n.balance)}.`}});FOCUS="b-amt"}
   else{const mode=$("p-mode").value;
-    act(()=>KS.addEntry({customer_id:c.id,type:"payment",date:dt,amount:amt,note:"",mode}),()=>payNote(a,allocate(ent(c.id),todayISO(),c.limit),amt)&&{text:payNote(a,allocate(ent(c.id),todayISO(),c.limit),amt)});FOCUS="p-amt"}
+    act(()=>KS.addEntry({customer_id:c.id,type:"payment",date:dt,amount:amt,note:"",mode}),()=>({text:payNote(a,allocate(ent(c.id),todayISO(),c.limit),amt)+gwNote(c)}));FOCUS="p-amt"}
 });
 document.addEventListener("click",e=>{
   const t=e.target;
-  const row=t.closest("#kh-list tbody tr[data-id],#kh-first tbody tr[data-id]");if(row){SEL=+row.dataset.id;NOTE=null;if(row.closest("#kh-first")){$("kh-f").value="";$("kh-q").value="";}renderK();if(row.closest("#kh-first"))$("kh-detail").scrollIntoView({behavior:"smooth",block:"nearest"});return}
+  const row=t.closest("#kh-list tbody tr[data-id],#kh-first tbody tr[data-id],#kh-xt tbody tr[data-id]");if(row){SEL=+row.dataset.id;NOTE=null;if(row.closest("#kh-first")||row.closest("#kh-xt")){$("kh-f").value="";$("kh-q").value="";}renderK();if(row.closest("#kh-first")||row.closest("#kh-xt"))$("kh-detail").scrollIntoView({behavior:"smooth",block:"nearest"});return}
   const del=t.closest("[data-del]");if(del){const id=+del.dataset.del;if(confirm("Remove this entry? The balance will be worked out again without it."))act(()=>KS.delEntry(id),()=>({text:"Entry removed."}));return}
   const c=KH.customers.find(x=>x.id===SEL);
   if(t.id==="p-full"&&c){$("p-amt").value=(ACC[c.id].balance/100).toFixed(2).replace(/\.00$/,"");return}

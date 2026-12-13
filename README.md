@@ -27,8 +27,14 @@ Your settlement files are read in your browser and never uploaded anywhere. Regu
 
 1. Export your gateway report and your bank statement as CSV.
 2. Add them on the page. Download the templates there if you want to see the layout.
-3. Check the column matching. Amounts are in rupees, dates look like `2026-11-30` or `30/11/2026`.
+3. Check the column matching. The page guesses rupees or paise from the numbers and tells you which it chose, and you can change it. Dates can be `2026-11-30`, `30/11/2026`, `30 Nov 2026` or unix timestamps.
 4. Enter your contract fee rates and payout days, then click "Check settlements".
+
+Real exports are messier than templates, so the reader also copes with these:
+
+- Razorpay-style files (amounts in paise, unix timestamps, lower-case methods) and Cashfree-style reports (rupees, datetimes, `CREDIT_CARD` style modes).
+- Bank statements with a few lines of header above the table, `(1,234.00)` amounts, `Cr` suffixes, and the UTR buried inside the narration text.
+- Rows that are not payments or refunds (adjustments, transfers, settlement lines, disputes) are left out, and the page says how many.
 
 Gateway columns needed: transaction ID, amount, payment method, payment date and fee. Optional: GST, type (payment or refund), settled date and UTR. Bank columns needed: UTR and amount.
 
@@ -41,6 +47,20 @@ Gateway columns needed: transaction ID, amount, payment method, payment date and
 - Overpaying shows as an advance.
 
 The rules live in `ledger.py` (Python) and the same logic in the page (JavaScript). A test runs 500 random accounts through both and checks they agree.
+
+## Online khata payments against the gateway report
+
+A payment recorded as "UPI via gateway" or "Card via gateway" should also be in the gateway report. The Regular customers tab looks for a gateway payment with the same method (UPI or card), the same amount and a date within two days. Each gateway payment can be used once. A payment with no match is listed as not found, so you can ask the customer for the UTR. A payment dated outside the report's range cannot be judged, so it is shown as not checked. Cash, UPI direct to your bank and bank transfers are never checked, because they would not be in a gateway report.
+
+The same rule lives in `ledger.py` and in the page, and a random test shows they agree.
+
+## Tests
+
+    python3 -m pytest server
+    python3 tests/make_fixtures.py
+    python3 tests/test_formats.py
+
+The fixtures in `tests/fixtures` follow the documented Razorpay and Cashfree layouts and are built from the sample data. They are not real merchant files, so try one real export before you trust it with real money.
 
 ## Saving the data
 

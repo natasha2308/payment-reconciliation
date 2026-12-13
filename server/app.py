@@ -73,6 +73,23 @@ class EntryIn(BaseModel):
         return v
 
 
+class GatewayRow(BaseModel):
+    id: str = Field(max_length=60)
+    date: str
+    amount: int = Field(gt=0, le=10**10)
+    method: str = Field(max_length=30)
+
+    @field_validator("date")
+    @classmethod
+    def iso(cls, v):
+        date.fromisoformat(v)
+        return v
+
+
+class CrossIn(BaseModel):
+    gateway: list[GatewayRow] = Field(max_length=100000)
+
+
 class RunIn(BaseModel):
     label: str = Field(max_length=80)
     summary: dict
@@ -141,6 +158,20 @@ def statement(cid: int, today: Optional[str] = None):
             "ageing": ledger.ageing(a["purchases"]), "payments": [e for e in es if e["type"] == "payment"]}
 
 
+@app.post("/api/crosscheck")
+def crosscheck(b: CrossIn):
+    """Which online payments recorded in the khata appear in the given gateway payments?"""
+    with conn() as c:
+        es = rows(c, "SELECT id,customer_id,type,date,amount,note,mode FROM entries ORDER BY date,id")
+        names = {r["id"]: r["name"] for r in rows(c, "SELECT id,name FROM customers")}
+    result = ledger.cross_check(es, [g.model_dump() for g in b.gateway])
+    by_id = {e["id"]: e for e in es}
+    return {"results": [{"entry_id": k, "customer": names.get(by_id[k]["customer_id"]), "date": by_id[k]["date"],
+                         "amount": by_id[k]["amount"], "mode": by_id[k]["mode"], "status": v} for k, v in result.items()],
+            "found": sum(v == "found" for v in result.values()), "missing": sum(v == "missing" for v in result.values()),
+            "outside": sum(v == "outside" for v in result.values())}
+
+
 @app.post("/api/runs", status_code=201)
 def add_run(b: RunIn):
     with conn() as c:
@@ -159,7 +190,7 @@ def load_seed():
             c.execute("INSERT INTO customers(id,name,phone,credit_limit) VALUES(?,?,?,?)", (cu["id"], cu["name"], cu["phone"], cu["limit"]))
         for e in d["entries"]:
             c.execute("INSERT INTO entries(id,customer_id,type,date,amount,note,mode) VALUES(?,?,?,?,?,?,?)",
-                      (e["id"], e["customer_id"], e["type"], (today - timedelta(days=e["days_ago"])).isoformat(), e["amount"], e["note"], e["mode"]))
+                      (e["id"], e["customer_id"], e["type"], e.get("date") or (today - timedelta(days=e["days_ago"])).isoformat(), e["amount"], e["note"], e["mode"]))
     return {"customers": len(d["customers"]), "entries": len(d["entries"])}
 
 

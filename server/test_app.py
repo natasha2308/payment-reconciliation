@@ -69,3 +69,29 @@ def test_statement_matches_ledger_module():
         want = ledger.allocate(es, __import__("datetime").date.today().isoformat(), cu["limit"])
         got = c.get(f"/api/customers/{cu['id']}/statement").json()
         assert got["balance"] == want["balance"] and got["oldest_days"] == want["oldest_days"]
+
+
+def test_crosscheck_finds_and_flags_online_payments():
+    import datetime
+    c.delete("/api/all")
+    cid = c.post("/api/customers", json={"name": "Online"}).json()["id"]
+    c.post("/api/entries", json={"customer_id": cid, "type": "purchase", "date": "2026-11-01", "amount": 900000})
+    for day, amt, mode in (("2026-11-10", 50000, "UPI via gateway"), ("2026-11-12", 70000, "Card via gateway"), ("2026-11-15", 30000, "UPI direct to bank"), ("2026-12-20", 40000, "UPI via gateway")):
+        c.post("/api/entries", json={"customer_id": cid, "type": "payment", "date": day, "amount": amt, "mode": mode})
+    gw = [{"id": "pay_1", "date": "2026-11-11", "amount": 50000, "method": "UPI"},       # a day later, still matches
+          {"id": "pay_2", "date": "2026-11-20", "amount": 70000, "method": "Card"},      # too far from the 12th
+          {"id": "pay_3", "date": "2026-11-30", "amount": 1, "method": "UPI"}]
+    r = c.post("/api/crosscheck", json={"gateway": gw}).json()
+    st = {x["amount"]: x["status"] for x in r["results"]}
+    assert st == {50000: "found", 70000: "missing", 40000: "outside"}   # direct-to-bank payments are not checked
+    assert (r["found"], r["missing"], r["outside"]) == (1, 1, 1)
+
+
+def test_one_gateway_payment_cannot_match_two_khata_payments():
+    c.delete("/api/all")
+    cid = c.post("/api/customers", json={"name": "Twice"}).json()["id"]
+    for day in ("2026-11-10", "2026-11-11"):
+        c.post("/api/entries", json={"customer_id": cid, "type": "payment", "date": day, "amount": 50000, "mode": "UPI via gateway"})
+    gw = [{"id": "pay_1", "date": "2026-11-10", "amount": 50000, "method": "UPI"}, {"id": "pay_9", "date": "2026-11-30", "amount": 5, "method": "UPI"}]
+    r = c.post("/api/crosscheck", json={"gateway": gw}).json()
+    assert sorted(x["status"] for x in r["results"]) == ["found", "missing"]
