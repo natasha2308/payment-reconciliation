@@ -1,5 +1,6 @@
 """Builds docs/index.html (the upload tool) with the sample data inside it. Run after generate.py."""
 import csv, io, json
+import seed
 
 def rupees(path, money):
     with open(path, newline="") as f:
@@ -17,7 +18,7 @@ with open("data/contract.csv", newline="") as f:
 sample = {"tx": rupees("data/transactions.csv", ["amount", "fee", "tax"]),
           "bk": rupees("data/bank.csv", ["amount"]), "terms": terms}
 with open("app.html", encoding="utf-8") as f:
-    page = f.read().replace("/*SAMPLE*/", json.dumps(sample))
+    page = f.read().replace("/*SAMPLE*/", json.dumps(sample)).replace("/*KSEED*/", json.dumps(seed.build()))
 with open("docs/index.html", "w", encoding="utf-8") as f:
     f.write(page)
 print("Built docs/index.html")

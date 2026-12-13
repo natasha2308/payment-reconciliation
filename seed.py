@@ -1,0 +1,45 @@
+"""Example kirana accounts. Dates are given as days before today, so the ageing always looks alive."""
+import random
+
+ITEMS = [("Atta 10 kg", 46000), ("Rice 5 kg", 38000), ("Cooking oil 1 L", 17500), ("Milk and curd", 6800),
+         ("Sugar 2 kg", 9200), ("Toor dal 1 kg", 15500), ("Soap and shampoo", 12400), ("Biscuits and snacks", 5400),
+         ("Tea and coffee", 21000), ("Vegetables", 7800), ("Eggs and bread", 8600), ("Spices", 9800)]
+
+
+def build(seed=7):
+    r = random.Random(seed)
+    # name, phone, limit (paise), purchases (count), spread in days, share of the bill they have paid
+    profiles = [
+        ("Sharma ji", "9830012345", 500000, 14, 70, 0.55),
+        ("Mrs Banerjee", "9830023456", 300000, 10, 45, 1.00),
+        ("Rakesh Pandey", "9830034567", 350000, 18, 85, 0.25),
+        ("Anita Das", "9830045678", 200000, 9, 20, 0.80),
+        ("Sunil Mondal", "9830056789", 250000, 12, 60, 0.45),
+        ("Mehta Uncle", "9830067890", 600000, 7, 12, 0.60),
+        ("Farida Begum", "9830078901", 150000, 8, 50, 1.20),
+        ("Tapan Ghosh", "9830089012", 300000, 6, 9, 0.0),
+    ]
+    customers, entries, eid = [], [], 1
+    for cid, (name, phone, limit, n, spread, share) in enumerate(profiles, 1):
+        customers.append({"id": cid, "name": name, "phone": phone, "limit": limit})
+        total = 0
+        for _ in range(n):
+            item, base = r.choice(ITEMS)
+            amt = int(base * r.uniform(0.7, 1.6) / 100) * 100
+            total += amt
+            entries.append({"id": eid, "customer_id": cid, "type": "purchase", "days_ago": r.randint(1, spread), "amount": amt, "note": item, "mode": ""})
+            eid += 1
+        to_pay = int(total * share / 100) * 100
+        k = 3 if share < 1 else 2
+        for i in range(k):
+            part = to_pay // k if i < k - 1 else to_pay - (to_pay // k) * (k - 1)
+            if part <= 0:
+                continue
+            entries.append({"id": eid, "customer_id": cid, "type": "payment", "days_ago": max(1, spread - 12 - i * (spread // (k + 1))), "amount": part, "note": "", "mode": r.choice(["Cash", "UPI", "UPI"])})
+            eid += 1
+    return {"customers": customers, "entries": entries}
+
+
+if __name__ == "__main__":
+    import json
+    print(json.dumps(build())[:300])
